@@ -6,21 +6,27 @@
   <title>LocalDrop</title>
   <link rel="stylesheet" href="glass.css">
 </head>
-<body class="desktop">
+<body class="desktop dark mode-pick theme-nebula">
   <div class="shell">
+    <div class="chrome">
+      <div class="chrome-drag pywebview-drag-region"></div>
+      <div class="winbox" role="toolbar">
+        <button class="win-btn" id="win-min" type="button" aria-label="Minimize" data-i18n-aria="minimize"><span class="win-min" aria-hidden="true"></span></button>
+        <button class="win-btn" id="win-zoom" type="button" aria-label="Maximize" data-i18n-aria="maximize"><span class="win-max" aria-hidden="true"></span></button>
+        <button class="win-btn win-close" id="win-close" type="button" aria-label="Close" data-i18n-aria="close_window"><span class="win-x" aria-hidden="true"></span></button>
+      </div>
+    </div>
     <header class="head">
-      <div class="logo-wrap"><h1 class="depth" id="logo">LocalDrop</h1></div>
+      <div class="brand pywebview-drag-region">
+        <span class="brand-mark" aria-hidden="true"><img src="../../logo-localdrops.svg" alt=""></span>
+        <h1 id="logo">LocalDrop</h1>
+        <button class="mode-box" id="mode-back" type="button"><span id="mode-box-label" data-i18n="mode_phone">Phone</span></button>
+      </div>
       <div class="top">
-        <div class="lang" id="lang-switch" role="group" aria-label="Language">
-          <span class="lang-knob"></span>
-          <button class="lang-btn on" id="lang-en" type="button">EN</button>
-          <button class="lang-btn" id="lang-it" type="button">IT</button>
-        </div>
-        <button class="squish" id="theme" type="button" role="switch" aria-checked="true" aria-label="Style" data-i18n-aria="theme">
-          <span class="squish-knob">
-            <img class="squish-moon" src="../../svg-animazioni/moon.svg" alt="">
-            <img class="squish-sun" src="../../svg-animazioni/sun.svg" alt="">
-          </span>
+        <button class="squish lang-squish" id="lang-switch" type="button" role="switch" aria-checked="false" aria-label="Language">
+          <span class="squish-knob" aria-hidden="true"></span>
+          <span class="lang-lab en">EN</span>
+          <span class="lang-lab it">IT</span>
         </button>
         <button class="glass-ico" id="settings" type="button" aria-label="Settings" data-i18n-aria="settings">
           <span class="glass-glow"></span>
@@ -28,65 +34,89 @@
         </button>
       </div>
     </header>
-    <section class="glass">
-      <h2 class="address-title"><span data-i18n="address">Address</span> - <span class="url" id="url" data-i18n="waiting_network">Waiting for the network…</span></h2>
+    <section class="glass gate" id="gate">
+      <h2 data-i18n="pick_mode">Choose a connection</h2>
+      <p class="hint" data-i18n="pick_hint">Two computers on the same network use a code. A phone uses the QR.</p>
+      <button class="choice" id="pick-phone" type="button" data-i18n="mode_phone">Phone</button>
+      <button class="choice alt" id="pick-pc" type="button" data-i18n="mode_pc">PC</button>
+    </section>
+    <div id="workspace">
+    <section class="glass connect-card">
+      <h2 class="with-ico phone-only"><svg class="section-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.07.07l1.93-1.93a5 5 0 0 0-7.07-7.07L10.5 5.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M14 11a5 5 0 0 0-7.07-.07L5 12.86a5 5 0 0 0 7.07 7.07l1.43-1.43" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><span data-i18n="address_title">Connection address</span></h2>
+      <h2 class="pc-only own-code" data-i18n="your_code">Your code</h2>
+      <div class="url-bar phone-only">
+        <button class="url-hit" id="url" type="button">Waiting for the network…</button>
+        <button class="icon-copy" id="url-copy" type="button" data-i18n-aria="copy_address" aria-label="Copy address"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="11" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M6 15V6a2 2 0 0 1 2-2h9" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button>
+      </div>
       <div class="address-line">
-        <div class="address-copy">
-          <div class="pin">
-            <span id="pin-a">0000</span>
-            <span id="pin-b">0000</span>
+          <div class="pin own-code">
+            <button class="pin-hit" id="pin-a" type="button">0000</button>
+            <button class="pin-hit" id="pin-b" type="button">0000</button>
           </div>
-          <button class="primary copy-btn" id="copy" type="button"><img class="btn-ico" src="../../svg-animazioni/cartoon-copy.svg" alt=""><span data-i18n="copy_address">Copy address</span></button>
-        </div>
-        <img id="qr" class="qr" alt="QR code" data-i18n-alt="qr_alt" hidden>
+          <div class="link-slot phone-only" id="link-slot" hidden>
+            <img id="qr" class="qr" alt="QR code" data-i18n-alt="qr_alt" hidden>
+          </div>
+          <p id="connected" class="connected-bar phone-only" role="button" tabindex="0" hidden>
+            <span class="code-slots__wash connect-wash" aria-hidden="true"><span class="code-slots__check"><svg viewBox="0 0 24 24"><path d="M5 12.5 9.2 17 19 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span></span>
+            <span id="connected-label" data-i18n="connected"></span>
+          </p>
+          <label class="pc-only code-entry"><span data-i18n="other_code">Code of the other computer</span>
+            <div id="peer-slots"></div>
+            <input id="peer-code" type="hidden">
+          </label>
+          <p class="hint pc-only" id="peer-note" role="status"></p>
       </div>
+      <p class="hint" id="phones-hint" hidden></p>
+      <div class="list" id="phones"></div>
       <div class="folder" id="folder"></div>
-      <p class="hint" id="fingerprint"></p>
+      <p class="hint phone-only" id="fingerprint"></p>
     </section>
-    <section class="glass">
-      <h2 class="with-ico"><img src="../../svg-animazioni/solid-download.svg" alt=""><span data-i18n="from_phone">From the phone</span></h2>
-      <p class="empty" id="inbox-empty" data-i18n="inbox_empty">No files waiting.</p>
+    <section class="glass pc-wait">
+      <h2 class="with-ico"><svg class="section-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="3" width="8" height="18" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M11 18h2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><span id="from-title" data-i18n="from_phone">From the phone</span><span class="title-dash" id="inbox-dash" aria-hidden="true"> - </span><em class="title-status" id="inbox-empty" data-i18n="inbox_empty">No files waiting.</em></h2>
+      <div class="list" id="peer-files"></div>
       <div class="list" id="inbox"></div>
-      <label class="folder"><span data-i18n="folder">Folder</span><input id="inbox-folder" class="field"></label>
-      <div class="row">
-        <button class="ghost" id="inbox-pick" type="button"><img class="btn-ico" src="../../svg-animazioni/folder.svg" alt=""><span data-i18n="pick_folder">Choose folder</span></button>
-      </div>
-      <div class="row">
-        <button class="primary" id="inbox-save" type="button"><img class="btn-ico" src="../../svg-animazioni/save.svg" alt=""><span data-i18n="save_selected">Save selected</span></button>
-        <button class="ghost" id="inbox-drop" type="button"><img class="btn-ico" src="../../svg-animazioni/trash-bin.svg" alt=""><span data-i18n="discard">Discard</span></button>
+      <button class="inbox-more" id="inbox-more" type="button" hidden><span data-i18n="more_files">More files</span><span class="activity-chev" aria-hidden="true"></span></button>
+      <div class="list" id="inbox-rest" hidden></div>
+      <div class="path-box path-hit" id="inbox-folder-hit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7.5V17a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-6l-1.6-1.6A2 2 0 0 0 11.5 5h-6a2 2 0 0 0-2 2.5Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg><input id="inbox-folder" class="field" readonly></div>
+      <div class="row send-actions">
+        <button class="primary" id="inbox-save" type="button" disabled><img class="btn-ico" src="../../svg-animazioni/save.svg" alt=""><span data-i18n="save_selected">Save selected</span></button>
+        <button class="icon-sq danger" id="inbox-drop" type="button" disabled data-i18n-aria="discard" aria-label="Delete"><svg class="btn-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M9 7V5h6v2M8 7l.7 12h6.6L16 7" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
       </div>
     </section>
-    <section class="glass">
-      <h2 class="with-ico"><img src="../../svg-animazioni/upload.svg" alt=""><span data-i18n="to_phone">To the phone</span></h2>
-      <div class="list" id="shares"><p class="empty" data-i18n="no_files">No file chosen.</p></div>
+    <section class="glass pc-wait">
+      <h2 class="with-ico"><svg class="section-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M8 8.5 12 4.5l4 4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 19h14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><span id="to-title" data-i18n="to_phone">To the phone</span><span class="title-dash" id="to-dash" aria-hidden="true"> - </span><em class="title-status" id="to-status" data-i18n="no_files">No file chosen.</em></h2>
+      <div class="list" id="pending"></div>
+      <div class="list" id="shares"></div>
       <div class="list" id="sent"></div>
-      <div class="row">
+      <div class="row send-actions">
         <button class="primary" id="choose" type="button"><img class="btn-ico" src="../../svg-animazioni/upload.svg" alt=""><span data-i18n="choose_files">Choose files</span></button>
-        <button class="ghost" id="clear" type="button"><img class="btn-ico" src="../../svg-animazioni/trash-bin.svg" alt=""><span data-i18n="clear">Clear</span></button>
+        <button class="icon-sq go" id="send-files" type="button" disabled data-i18n-aria="send_now" aria-label="Send"><svg class="btn-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12 20 4l-6 16-2.2-6.2L4 12Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg></button>
+        <button class="icon-sq danger" id="clear" type="button" disabled data-i18n-aria="clear" aria-label="Clear"><svg class="btn-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M9 7V5h6v2M8 7l.7 12h6.6L16 7" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
       </div>
     </section>
-    <section class="glass">
-      <h2 class="with-ico"><img src="../../svg-animazioni/history.svg" alt=""><span data-i18n="activity">Activity</span></h2>
-      <div class="bar"><div id="bar-fill"></div></div>
-      <p class="hint" id="bar-label"></p>
-      <div class="list activity" id="activity"><p class="empty" data-i18n="no_transfers">No transfers.</p></div>
-      <div class="row">
-        <button class="ghost" id="history-clear" type="button"><img class="btn-ico" src="../../svg-animazioni/cartoon-close-cross.svg" alt=""><span data-i18n="clear_history">Clear history</span></button>
-      </div>
-    </section>
-    <section class="glass">
-      <h2 class="with-ico"><img src="../../svg-animazioni/cartoon-copy.svg" alt=""><span data-i18n="notes">Notes</span></h2>
-      <div class="clip-head">
-        <button class="squish" id="clip-share" type="button" role="switch" aria-checked="false" aria-label="Share notes" data-i18n-aria="share_notes">
-          <span class="squish-knob"></span>
-        </button>
-        <span data-i18n="share_notes">Share notes</span>
-      </div>
+    <section class="glass pc-wait">
+      <h2 class="with-ico"><svg class="section-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5h7l4 4V19a1.5 1.5 0 0 1-1.5 1.5h-9.5A1.5 1.5 0 0 1 5.5 19V6A1.5 1.5 0 0 1 7 4.5Z" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M14 4.8V9h4.2" fill="none" stroke="currentColor" stroke-width="1.7"/></svg><span data-i18n="notes">Notes</span></h2>
       <p class="hint" id="clip-note" data-i18n="clip_note">Waiting files and texts delete themselves.</p>
       <textarea id="clip-out" class="field" maxlength="20000" placeholder="Or leave empty to send what you already copied" data-i18n-placeholder="clip_placeholder"></textarea>
-      <button class="primary" id="clip-send" type="button" style="margin-top:8px"><img class="btn-ico" src="../../svg-animazioni/cartoon-square-arrow-right-enter.svg" alt=""><span data-i18n="send_phone">Send to phone</span></button>
+      <button class="primary" id="clip-send" type="button" style="margin-top:8px" disabled><svg class="btn-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.2 19.2 5.2 14.2 19.2 11.6 13.4 5 12.2Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg><span data-i18n="send_phone">Send to phone</span></button>
       <div class="list" id="clip-list"></div>
     </section>
+    <section class="glass activity-drop pc-wait">
+      <button class="activity-toggle" id="activity-toggle" type="button" aria-expanded="false" aria-controls="activity-panel">
+        <span class="with-ico"><svg class="section-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v5l3 2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.7"/></svg><span data-i18n="activity">Activity</span></span>
+        <span class="activity-chev" aria-hidden="true"></span>
+      </button>
+      <div id="activity-panel" hidden>
+        <div class="bar"><div id="bar-fill"></div></div>
+        <p class="hint" id="bar-label"></p>
+        <div class="list" id="queue"></div>
+        <div class="list activity" id="activity"><p class="empty" data-i18n="no_transfers">No transfers.</p></div>
+        <div class="row">
+          <button class="ghost" id="history-clear" type="button"><img class="btn-ico" src="../../svg-animazioni/cartoon-close-cross.svg" alt=""><span data-i18n="clear_history">Clear history</span></button>
+        </div>
+      </div>
+    </section>
+    </div>
   </div>
   <div class="modal" id="modal">
     <div class="sheet">
@@ -101,23 +131,42 @@
   <div class="modal" id="settings-modal">
     <div class="sheet">
       <h2 class="sheet-title" data-i18n="settings">Settings</h2>
+      <p class="hint look-label" data-i18n="other_settings">Other settings</p>
       <label><span data-i18n="device_name">Device name</span><input id="set-name"></label>
       <label><span data-i18n="download_folder">Download folder</span><input id="set-folder"></label>
       <button class="ghost" id="pick-folder" type="button" style="margin-top:8px"><img class="btn-ico" src="../../svg-animazioni/folder.svg" alt=""><span data-i18n="pick_folder">Choose folder</span></button>
       <label><span data-i18n="max_size">Maximum size</span><input id="set-limit"></label>
       <label><span data-i18n="simultaneous">Simultaneous transfers</span><input id="set-slots"></label>
-      <label class="checkline"><input id="set-share" type="checkbox"> <span data-i18n="share_notes">Share notes</span></label>
       <label><span data-i18n="minutes">Minutes before deletion</span><input id="set-expire" inputmode="numeric" value="5"></label>
       <div class="trusted" id="trusted"></div>
       <div class="row">
         <button class="ghost" id="settings-close" type="button"><img class="btn-ico" src="../../svg-animazioni/cartoon-close-cross.svg" alt=""><span data-i18n="close">Close</span></button>
         <button class="primary" id="settings-save" type="button"><img class="btn-ico" src="../../svg-animazioni/save.svg" alt=""><span data-i18n="save">Save</span></button>
       </div>
+      <p class="hint look-label" data-i18n="look_section">Appearance</p>
+      <div class="look-pick look-grid" role="radiogroup">
+        <button class="look-card" type="button" role="radio" aria-checked="true" data-look="nebula"><span class="swatch nebula" aria-hidden="true"></span><span data-i18n="look_nebula">Nebula</span></button>
+        <button class="look-card" type="button" role="radio" aria-checked="false" data-look="crimson"><span class="swatch crimson" aria-hidden="true"></span><span data-i18n="look_crimson">Crimson</span></button>
+        <button class="look-card" type="button" role="radio" aria-checked="false" data-look="sapphire"><span class="swatch sapphire" aria-hidden="true"></span><span data-i18n="look_sapphire">Sapphire</span></button>
+        <button class="look-card" type="button" role="radio" aria-checked="false" data-look="jungle"><span class="swatch jungle" aria-hidden="true"></span><span data-i18n="look_jungle">Jungle</span></button>
+        <button class="look-card" type="button" role="radio" aria-checked="false" data-look="purple-rain"><span class="swatch purple-rain" aria-hidden="true"></span><span data-i18n="look_purple">Purple Rain</span></button>
+        <button class="look-card" type="button" role="radio" aria-checked="false" data-look="moon"><span class="swatch moon" aria-hidden="true"></span><span data-i18n="look_moon">Moon</span></button>
+        <button class="look-card" type="button" role="radio" aria-checked="false" data-look="tiffany"><span class="swatch tiffany" aria-hidden="true"></span><span data-i18n="look_tiffany">Tiffany</span></button>
+      </div>
     </div>
   </div>
+  <div class="peek" id="peek" hidden>
+    <img id="peek-img" alt="">
+    <video id="peek-video" muted playsinline loop hidden></video>
+    <p class="hint" id="peek-meta"></p>
+  </div>
   <div class="toast" id="toast"></div>
+  <div class="drop-hint" id="drop-overlay" aria-hidden="true"><span data-i18n="drop_here">Release the files to send them to the phone.</span></div>
+  <script src="glass-surface.js"></script>
+  <script src="code-slots.js"></script>
   <script>
     const urlEl = document.getElementById("url");
+    let shareUrl = "";
     const folderEl = document.getElementById("folder");
     const sharesEl = document.getElementById("shares");
     const activityEl = document.getElementById("activity");
@@ -125,16 +174,21 @@
     let promptKind = "";
     let lang = "en";
     let lastLink = null;
+    let lastOnline = null;
+    let lastPc = null;
+    let publishedFolder = "";
+    let zoomed = false;
     let lastShares = null;
     let lastSent = null;
     let lastClips = null;
     let lastSettings = null;
+    let pendingSend = [];
     const STR = {
       en: {
-        theme: "Style", settings: "Settings", address: "Address", waiting_network: "Waiting for the network…",
-        copy_address: "Copy address", qr_alt: "QR code", from_phone: "From the phone", inbox_empty: "No files waiting.",
-        folder: "Folder", pick_folder: "Choose folder", save_selected: "Save selected", discard: "Discard",
-        to_phone: "To the phone", no_files: "No file chosen.", choose_files: "Choose files", clear: "Clear",
+        theme: "Style", settings: "Settings", address: "Address", address_title: "Connection address", waiting_network: "Waiting for the network…",
+        copy_address: "Copy address", qr_alt: "QR code", connected: "Connected", disconnected: "Disconnected", waiting: "Waiting", link_error: "Connection error", remove_phone: "Remove", pick_phones: "Tap a phone to choose who receives the files.", pick_phone: "Choose at least one phone.", from_phone: "From the phone", inbox_empty: "No files waiting.",
+        folder: "Folder", pick_folder: "Choose folder", save_selected: "Save selected", discard: "Delete",
+        to_phone: "To the phone", no_files: "No file chosen.", choose_files: "Choose files", send_now: "Send", clear: "Clear", more_files: "More files",
         activity: "Activity", no_transfers: "No transfers.", clear_history: "Clear history", notes: "Notes", share_notes: "Share notes",
         clip_note: "Waiting files and texts delete themselves.", clip_placeholder: "Or leave empty to send what you already copied",
         send_phone: "Send to phone", cancel: "Cancel", confirm: "Confirm", device_name: "Device name",
@@ -146,13 +200,36 @@
         clip_expire: "Waiting files and texts delete themselves after {minutes} minutes.",
         clip_from_phone: "From the phone", clip_on_phone: "On the phone", seconds_left: "{left} s left",
         remove: "Remove {name}", copied: "Address copied", text_sent: "Text sent to the phone",
-        done_copied: "Copied", done_saved: "Saved", done_discarded: "Discarded", done_cleared: "Cleared"
+        done_copied: "Address copied", code_copied: "Code copied", done_saved: "Saved", done_discarded: "Discarded", done_cleared: "Cleared",
+        drop_here: "Release the files to send them to the phone.",
+        look_label: "Theme", look_section: "Appearance", language: "Language", other_settings: "Other settings",
+        look_nebula: "Nebula", look_crimson: "Crimson", look_sapphire: "Sapphire", look_jungle: "Jungle", look_purple: "Purple Rain", look_moon: "Moon", look_tiffany: "Tiffany",
+        mode_phone: "Host", mode_pc: "Connect",
+        pause: "Pause", resume: "Resume", eta: "{time} left",
+        pick_mode: "Choose a connection",
+        pick_hint: "Host opens this computer for a phone, with a QR and a code. Connect joins another computer using the code shown on that computer.",
+        change_mode: "Change",
+        your_code: "Your code",
+        other_code: "Code of the other computer",
+        connect: "Connect",
+        disconnect: "Disconnect",
+        from_pc: "From the other computer",
+        to_pc: "To the other computer",
+        peer_connected: "Connected to {name}",
+        peer_short: "Enter the 8 digits shown on the other computer.",
+        peer_self: "That is the code of this computer.",
+        peer_missing: "No computer with that code is on this network.",
+        peer_refused: "That code was refused.",
+        minimize: "Minimize",
+        maximize: "Maximize",
+        restore: "Restore",
+        close_window: "Close"
       },
       it: {
-        theme: "Stile", settings: "Impostazioni", address: "Indirizzo", waiting_network: "In attesa della rete…",
-        copy_address: "Copia indirizzo", qr_alt: "Codice QR", from_phone: "Dal telefono", inbox_empty: "Nessun file in attesa.",
-        folder: "Cartella", pick_folder: "Scegli cartella", save_selected: "Salva i selezionati", discard: "Scarta",
-        to_phone: "Verso il telefono", no_files: "Nessun file scelto.", choose_files: "Scegli file", clear: "Svuota",
+        theme: "Stile", settings: "Impostazioni", address: "Indirizzo", address_title: "Indirizzo di connessione", waiting_network: "In attesa della rete…",
+        copy_address: "Copia indirizzo", qr_alt: "Codice QR", connected: "Connesso", disconnected: "Disconnesso", waiting: "In attesa", link_error: "Errore di connessione", remove_phone: "Rimuovi", pick_phones: "Tocca un telefono per scegliere chi riceve i file.", pick_phone: "Scegli almeno un telefono.", from_phone: "Dal telefono", inbox_empty: "Nessun file in attesa.",
+        folder: "Cartella", pick_folder: "Scegli cartella", save_selected: "Salva selezionati", discard: "Elimina",
+        to_phone: "Verso il telefono", no_files: "Nessun file scelto.", choose_files: "Scegli file", send_now: "Invia", clear: "Svuota", more_files: "Altri file",
         activity: "Attività", no_transfers: "Nessun trasferimento.", clear_history: "Svuota cronologia", notes: "Appunti", share_notes: "Condividi appunti",
         clip_note: "File in attesa e testi si cancellano da soli.", clip_placeholder: "Oppure lascia vuoto per mandare ciò che hai già copiato",
         send_phone: "Manda al telefono", cancel: "Annulla", confirm: "Conferma", device_name: "Nome dispositivo",
@@ -164,9 +241,38 @@
         clip_expire: "File in attesa e testi si cancellano da soli dopo {minutes} minuti.",
         clip_from_phone: "Dal telefono", clip_on_phone: "Sul telefono", seconds_left: "Ancora {left} s",
         remove: "Rimuovi {name}", copied: "Indirizzo copiato", text_sent: "Testo mandato al telefono",
-        done_copied: "Copiato", done_saved: "Salvato", done_discarded: "Scartato", done_cleared: "Svuotato"
+        done_copied: "Indirizzo copiato", code_copied: "Codice copiato", done_saved: "Salvato", done_discarded: "Scartato", done_cleared: "Svuotato",
+        drop_here: "Rilascia i file per mandarli al telefono.",
+        look_label: "Tema", look_section: "Aspetto", language: "Lingua", other_settings: "Altre impostazioni",
+        look_nebula: "Nebula", look_crimson: "Cremisi", look_sapphire: "Zaffiro", look_jungle: "Giungla", look_purple: "Purple Rain", look_moon: "Luna", look_tiffany: "Tiffany",
+        mode_phone: "Crea", mode_pc: "Connettiti",
+        pause: "Pausa", resume: "Riprendi", eta: "Ancora {time}",
+        pick_mode: "Scegli il collegamento",
+        pick_hint: "Crea apre questo computer per un telefono, con QR e codice. Connettiti entra in un altro computer usando il codice che vedi lì.",
+        change_mode: "Cambia",
+        your_code: "Il tuo codice",
+        other_code: "Codice dell'altro computer",
+        connect: "Collega",
+        disconnect: "Scollega",
+        from_pc: "Dall'altro computer",
+        to_pc: "Verso l'altro computer",
+        peer_connected: "Collegato a {name}",
+        peer_short: "Inserisci le 8 cifre mostrate sull'altro computer.",
+        peer_self: "Quello è il codice di questo computer.",
+        peer_missing: "Nessun computer con quel codice è su questa rete.",
+        peer_refused: "Quel codice è stato rifiutato.",
+        minimize: "Riduci",
+        maximize: "Ingrandisci",
+        restore: "Ripristina",
+        close_window: "Chiudi"
       }
     };
+    function formatSpeed(bytes) {
+      const value = Number(bytes) || 0;
+      if (value < 1024) return Math.round(value) + " B/s";
+      if (value < 1048576) return (value / 1024).toFixed(1) + " KB/s";
+      return (value / 1048576).toFixed(1) + " MB/s";
+    }
     function formatDuration(seconds) {
       const value = Math.max(0, Number(seconds) || 0);
       if (value < 60) {
@@ -196,7 +302,8 @@
         const label = button.querySelector("[data-i18n]");
         if (label && button.dataset.done) label.textContent = t(button.dataset.done);
       });
-      document.getElementById("lang-switch").classList.toggle("it", lang === "it");
+      const langSwitch = document.getElementById("lang-switch");
+      if (langSwitch) langSwitch.setAttribute("aria-checked", lang === "it" ? "true" : "false");
       document.querySelectorAll("[data-i18n-placeholder]").forEach((node) => {
         node.placeholder = t(node.getAttribute("data-i18n-placeholder"));
       });
@@ -206,13 +313,18 @@
       document.querySelectorAll("[data-i18n-alt]").forEach((node) => {
         node.alt = t(node.getAttribute("data-i18n-alt"));
       });
-      document.getElementById("lang-en").classList.toggle("on", lang === "en");
-      document.getElementById("lang-it").classList.toggle("on", lang === "it");
+      if (!shareUrl) urlEl.textContent = t("waiting_network");
       if (lastLink) window.localdrop.link(...lastLink);
       if (lastShares) window.localdrop.shares(lastShares);
       if (lastSent) window.localdrop.sent(lastSent);
       if (lastClips) window.localdrop.clips(lastClips);
       if (lastSettings && document.getElementById("settings-modal").classList.contains("show")) window.localdrop.settings(lastSettings);
+      if (lastPc) window.localdrop.pc(lastPc);
+      const from = document.getElementById("from-title");
+      const to = document.getElementById("to-title");
+      if (from) from.textContent = t(from.getAttribute("data-i18n"));
+      if (to) to.textContent = t(to.getAttribute("data-i18n"));
+      paintZoom();
     }
 
     function fileMark() {
@@ -275,45 +387,61 @@
     }
 
     window.localdrop = {
-      link(urls, pin, folder, qr, fingerprint) {
-        lastLink = [urls, pin, folder, qr, fingerprint];
+      link(urls, pin, folder, qr, fingerprint, online, name) {
+        const connected = !!online;
+        const previousFolder = lastLink ? lastLink[2] : "";
+        lastLink = [urls, pin, folder, qr, fingerprint, connected, name || ""];
         const ready = urls.length && !urls[0].includes("127.0.0.1");
-        urlEl.textContent = ready ? urls[0] : t("hotspot");
-        const image = document.getElementById("qr");
-        if (ready && qr) { image.src = qr; image.hidden = false; } else { image.hidden = true; }
+        shareUrl = ready ? urls[0] : "";
+        urlEl.textContent = ready ? urls[0] : t(urls.length ? "hotspot" : "waiting_network");
+        paintLink(ready, qr, connected);
         const mark = document.getElementById("fingerprint");
         if (mark) mark.textContent = ready && fingerprint ? t("fingerprint", { value: fingerprint }) : "";
-        requestAnimationFrame(fitQr);
         const parts = (pin || "0000 0000").replace(/\D/g, "").padStart(8, "0");
         setPin(parts.slice(0, 4), parts.slice(4, 8));
         folderEl.textContent = folder ? t("default_folder", { path: folder }) : "";
-        const inboxFolder = document.getElementById("inbox-folder");
-        if (folder && !inboxFolder.value) inboxFolder.value = folder;
+        applyInboxFolder(folder, folder !== previousFolder && document.getElementById("inbox-folder").value === previousFolder);
+      },
+      pc(data) {
+        const prev = lastPc;
+        lastPc = data;
+        const note = document.getElementById("peer-note");
+        const box = document.getElementById("peer-files");
+        if (data.connected) {
+          note.textContent = t("peer_connected", { name: data.name || "" });
+          if (window.peerSlots && (!prev || !prev.connected)) window.peerSlots.setStatus("success");
+          document.body.classList.add("pc-linked");
+        } else {
+          note.textContent = data.error ? t("peer_" + data.error) : "";
+          document.body.classList.remove("pc-linked");
+          if (window.peerSlots && data.error && (!prev || prev.error !== data.error || prev.connected)) window.peerSlots.setStatus("error");
+          else if (window.peerSlots && prev && prev.connected) window.peerSlots.setStatus("idle");
+        }
+        box.innerHTML = "";
+        (data.shares || []).forEach((item) => {
+          const label = document.createElement("label");
+          label.className = "item";
+          const input = document.createElement("input");
+          input.type = "checkbox";
+          input.checked = true;
+          input.dataset.id = item.id;
+          label.appendChild(input);
+          label.appendChild(document.createTextNode(" " + item.name));
+          box.appendChild(label);
+        });
       },
       shares(items) {
         lastShares = items;
         sharesEl.innerHTML = "";
-        if (!items.length) {
-          const note = document.createElement("p");
-          note.className = "empty";
-          note.textContent = t("no_files");
-          sharesEl.appendChild(note);
-          return;
-        }
         items.forEach((item) => {
           const row = document.createElement("div");
           row.className = "item";
-          if (item.preview) {
-            const img = document.createElement("img");
-            img.className = "preview";
-            img.src = item.preview;
-            row.appendChild(img);
-          } else {
-            row.appendChild(fileMark());
-          }
+          row.appendChild(fileMark());
           row.appendChild(document.createTextNode(item.name));
+          bindPeek(row, item);
           sharesEl.appendChild(row);
         });
+        paintSendState();
       },
       sent(items) {
         lastSent = items;
@@ -347,10 +475,20 @@
       },
       inbox(items) {
         const box = document.getElementById("inbox");
+        const rest = document.getElementById("inbox-rest");
+        const more = document.getElementById("inbox-more");
         const empty = document.getElementById("inbox-empty");
+        const dash = document.getElementById("inbox-dash");
         box.innerHTML = "";
-        empty.style.display = items.length ? "none" : "block";
-        items.forEach((item) => {
+        rest.innerHTML = "";
+        rest.hidden = true;
+        more.hidden = items.length < 2;
+        more.setAttribute("aria-expanded", "false");
+        empty.hidden = items.length > 0;
+        dash.hidden = items.length > 0;
+        document.getElementById("inbox-drop").disabled = !items.length;
+        document.getElementById("inbox-save").disabled = !items.length;
+        items.forEach((item, index) => {
           const label = document.createElement("label");
           label.className = "item";
           const input = document.createElement("input");
@@ -358,26 +496,10 @@
           input.checked = true;
           input.dataset.id = item.id;
           label.appendChild(input);
-          if (item.preview) {
-            const shot = document.createElement("div");
-            shot.className = "shot";
-            const img = document.createElement("img");
-            img.className = "preview";
-            img.src = item.preview;
-            img.alt = "";
-            shot.appendChild(img);
-            if (item.meta && item.meta.length) {
-              const meta = document.createElement("div");
-              meta.className = "meta";
-              meta.textContent = item.meta.join("\n");
-              shot.appendChild(meta);
-            }
-            label.appendChild(shot);
-          } else {
-            label.appendChild(fileMark());
-          }
+          label.appendChild(fileMark());
           label.appendChild(document.createTextNode(" " + item.name));
-          box.appendChild(label);
+          bindPeek(label, item);
+          (index === 0 ? box : rest).appendChild(label);
         });
       },
       log(line) {
@@ -394,9 +516,11 @@
       },
       progress(item) {
         const pct = item.total ? Math.round(item.sent * 100 / item.total) : 0;
-        const took = typeof item.seconds === "number" ? "  ·  " + formatDuration(item.seconds) : "";
+        const speed = formatSpeed(item.speed || 0);
+        const eta = typeof item.eta === "number" ? t("eta", { time: formatDuration(item.eta) }) : "";
         document.getElementById("bar-fill").style.width = pct + "%";
-        document.getElementById("bar-label").textContent = item.name + "  " + pct + "%" + took;
+        document.getElementById("bar-label").textContent = [item.name, pct + "%", speed, eta].filter(Boolean).join("  ·  ");
+        paintQueue(item, pct, speed, eta);
       },
       ask(kind, title, body) {
         promptKind = kind;
@@ -405,19 +529,18 @@
         modal.classList.add("show");
       },
       language(code) { applyLanguage(code); },
+      look(code) { applyLook(code); },
+      phones(rows) { paintPhones(rows || []); },
       clips(data) {
         lastClips = data;
-        const button = document.getElementById("clip-share");
         const note = document.getElementById("clip-note");
         const field = document.getElementById("clip-out");
         const send = document.getElementById("clip-send");
         const list = document.getElementById("clip-list");
-        const saved = document.getElementById("set-share");
-        button.setAttribute("aria-checked", data.open ? "true" : "false");
-        if (saved) saved.checked = !!data.open;
         note.textContent = t("clip_expire", { minutes: data.minutes });
-        field.disabled = !data.open;
-        send.disabled = !data.open;
+        field.disabled = false;
+        send.disabled = !field.value.trim();
+        growClip();
         list.innerHTML = "";
         (data.items || []).forEach((item) => {
           const row = document.createElement("div");
@@ -444,7 +567,7 @@
         document.getElementById("set-limit").value = data.max_file_bytes;
         document.getElementById("set-slots").value = data.max_concurrent_transfers;
         document.getElementById("set-expire").value = data.expire_minutes;
-        document.getElementById("set-share").checked = !!data.share_clipboard;
+        if (data.appearance) window.localdrop.look(data.appearance);
         const box = document.getElementById("trusted");
         box.innerHTML = "";
         data.trusted.forEach((item) => {
@@ -459,22 +582,49 @@
       }
     };
 
-    document.getElementById("copy").onclick = async () => {
-      const value = urlEl.textContent;
-      if (!value.startsWith("http")) return;
-      await pywebview.api.copy_text(value);
-      flashButton(document.getElementById("copy"), "done_copied");
-    };
-    function selectedInbox() {
-      return [...document.querySelectorAll("#inbox input:checked")].map((node) => node.dataset.id);
+    async function copyAddress() {
+      if (!shareUrl.startsWith("http") || !window.pywebview) return;
+      await pywebview.api.copy_text(shareUrl);
+      toast(t("done_copied"));
     }
-    document.getElementById("inbox-pick").onclick = async () => {
+    document.getElementById("url-copy").onclick = () => copyAddress();
+    urlEl.onclick = () => copyAddress();
+    async function copyPin() {
+      const code = (document.getElementById("pin-a").textContent + document.getElementById("pin-b").textContent).replace(/\D/g, "");
+      if (code.length < 8) return;
+      try {
+        if (window.pywebview) await pywebview.api.copy_text(code);
+        else if (navigator.clipboard) await navigator.clipboard.writeText(code);
+      } catch (error) {
+        return;
+      }
+      document.querySelectorAll(".pin > button").forEach((node) => node.classList.add("copied"));
+      clearTimeout(copyPin._timer);
+      copyPin._timer = setTimeout(() => {
+        document.querySelectorAll(".pin > button").forEach((node) => node.classList.remove("copied"));
+      }, 1400);
+      toast(t("code_copied"));
+    }
+    document.querySelectorAll(".pin > button").forEach((node) => { node.onclick = () => copyPin(); });
+    function selectedInbox() {
+      return [...document.querySelectorAll("#inbox input:checked, #inbox-rest input:checked")].map((node) => node.dataset.id);
+    }
+    async function pickInboxFolder() {
+      if (!window.pywebview) return;
       const folder = await pywebview.api.pick_folder();
       if (folder) document.getElementById("inbox-folder").value = folder;
-    };
+    }
+    document.getElementById("inbox-folder-hit").onclick = () => pickInboxFolder();
+    function selectedPeer() {
+      return [...document.querySelectorAll("#peer-files input:checked")].map((node) => node.dataset.id);
+    }
     document.getElementById("inbox-save").onclick = () => {
-      if (!selectedInbox().length) return;
-      pywebview.api.save_incoming(selectedInbox(), document.getElementById("inbox-folder").value);
+      const folder = document.getElementById("inbox-folder").value;
+      const incoming = selectedInbox();
+      const remote = selectedPeer();
+      if (!incoming.length && !remote.length) return;
+      if (incoming.length) pywebview.api.save_incoming(incoming, folder);
+      if (remote.length) pywebview.api.pull_peer(remote, folder);
       flashButton(document.getElementById("inbox-save"), "done_saved");
     };
     document.getElementById("inbox-drop").onclick = () => {
@@ -482,26 +632,225 @@
       pywebview.api.discard_incoming(selectedInbox());
       flashButton(document.getElementById("inbox-drop"), "done_discarded");
     };
-    document.getElementById("clip-share").onclick = () => {
-      const button = document.getElementById("clip-share");
-      const enabled = button.getAttribute("aria-checked") !== "true";
-      button.setAttribute("aria-checked", enabled ? "true" : "false");
-      button.classList.add("moving");
-      clearTimeout(button._timer);
-      button._timer = setTimeout(() => button.classList.remove("moving"), 320);
-      pywebview.api.set_share_clipboard(enabled);
-    };
     document.getElementById("clip-send").onclick = async () => {
-      if (document.getElementById("clip-share").getAttribute("aria-checked") !== "true") return;
-      let text = document.getElementById("clip-out").value.trim();
-      if (!text) text = (await pywebview.api.read_clipboard() || "").trim();
-      if (!text) return;
+      const field = document.getElementById("clip-out");
+      const text = field.value.trim();
+      if (!text || !window.pywebview) return;
       pywebview.api.send_clip(text);
-      document.getElementById("clip-out").value = "";
+      field.value = "";
+      growClip();
       toast(t("text_sent"));
     };
-    document.getElementById("choose").onclick = () => pywebview.api.choose_files();
+    function growClip() {
+      const field = document.getElementById("clip-out");
+      field.style.height = "auto";
+      const max = 168;
+      const next = Math.min(Math.max(field.scrollHeight, 96), max);
+      field.style.height = next + "px";
+      field.style.overflowY = field.scrollHeight > max ? "auto" : "hidden";
+      document.getElementById("clip-send").disabled = !field.value.trim();
+    }
+    document.getElementById("clip-out").addEventListener("input", growClip);
+    const pickedPhones = new Set();
+    let knownPhones = new Set();
+    function phoneTargets() {
+      const rows = [...document.querySelectorAll("#phones .phone-row")];
+      if (rows.length <= 1) return [];
+      return rows.filter((row) => row.classList.contains("on")).map((row) => row.dataset.id);
+    }
+    function sendTargets() {
+      const targets = phoneTargets();
+      if (document.querySelectorAll("#phones .phone-row").length > 1 && !targets.length) {
+        toast(t("pick_phone"));
+        return null;
+      }
+      return targets;
+    }
+    function paintSendState() {
+      const ready = pendingSend.length > 0;
+      const listed = !!(lastShares && lastShares.length);
+      document.getElementById("send-files").disabled = !ready;
+      document.getElementById("clear").disabled = !ready && !listed;
+      const quiet = !ready && !listed;
+      document.getElementById("to-status").hidden = !quiet;
+      document.getElementById("to-dash").hidden = !quiet;
+    }
+    function paintPending() {
+      const box = document.getElementById("pending");
+      box.innerHTML = "";
+      pendingSend.forEach((path) => {
+        const row = document.createElement("div");
+        row.className = "item";
+        row.textContent = String(path).split(/[\\/]/).pop();
+        box.appendChild(row);
+      });
+      paintSendState();
+    }
+    document.getElementById("choose").onclick = async () => {
+      if (!window.pywebview) return;
+      const files = await pywebview.api.choose_files();
+      const next = Array.isArray(files) ? files.filter(Boolean) : [];
+      next.forEach((path) => {
+        if (!pendingSend.includes(path)) pendingSend.push(path);
+      });
+      paintPending();
+    };
+    document.getElementById("send-files").onclick = () => {
+      const targets = sendTargets();
+      if (targets === null || !window.pywebview || !pendingSend.length) return;
+      pywebview.api.send_paths(pendingSend, targets);
+      pendingSend = [];
+      paintPending();
+    };
+    document.getElementById("inbox-more").onclick = () => {
+      const rest = document.getElementById("inbox-rest");
+      const more = document.getElementById("inbox-more");
+      const open = rest.hidden;
+      rest.hidden = !open;
+      more.setAttribute("aria-expanded", open ? "true" : "false");
+    };
+    function paintPhones(rows) {
+      const box = document.getElementById("phones");
+      const hint = document.getElementById("phones-hint");
+      const online = (rows || []).filter((item) => item.online !== false && item.id);
+      const ids = new Set(online.map((item) => item.id));
+      const many = online.length > 1;
+      online.forEach((item) => {
+        if (!knownPhones.has(item.id)) pickedPhones.add(item.id);
+      });
+      knownPhones = ids;
+      for (const id of [...pickedPhones]) if (!ids.has(id)) pickedPhones.delete(id);
+      hint.hidden = !many;
+      hint.textContent = many ? t("pick_phones") : "";
+      box.classList.toggle("phones-many", many);
+      box.innerHTML = "";
+      online.forEach((item) => {
+        const row = document.createElement("div");
+        row.className = "item phone-row";
+        row.dataset.id = item.id;
+        if (many && pickedPhones.has(item.id)) row.classList.add("on");
+        const main = document.createElement("button");
+        main.type = "button";
+        main.className = "phone-main";
+        const title = document.createElement("span");
+        title.textContent = item.name;
+        main.appendChild(title);
+        if (item.sending) {
+          const file = document.createElement("small");
+          file.textContent = item.sending;
+          main.appendChild(file);
+        }
+        if (many) {
+          main.onclick = () => {
+            row.classList.toggle("on");
+            if (row.classList.contains("on")) pickedPhones.add(item.id);
+            else pickedPhones.delete(item.id);
+          };
+        }
+        const drop = document.createElement("button");
+        drop.type = "button";
+        drop.className = "phone-drop";
+        drop.setAttribute("aria-label", t("remove_phone"));
+        drop.textContent = "×";
+        drop.onclick = (event) => {
+          event.stopPropagation();
+          pickedPhones.delete(item.id);
+          if (window.pywebview) pywebview.api.drop_phone(item.id);
+          row.remove();
+        };
+        row.append(main, drop);
+        box.appendChild(row);
+      });
+    }
+    function movePeek(event) {
+      const peek = document.getElementById("peek");
+      const width = peek.offsetWidth || 240;
+      const height = peek.offsetHeight || 180;
+      peek.style.left = Math.max(8, Math.min(event.clientX + 16, window.innerWidth - width - 8)) + "px";
+      peek.style.top = Math.max(8, Math.min(event.clientY + 16, window.innerHeight - height - 8)) + "px";
+    }
+    function closePeek() {
+      const peek = document.getElementById("peek");
+      const video = document.getElementById("peek-video");
+      peek.hidden = true;
+      video.pause();
+    }
+    function openPeek(item, event) {
+      const peek = document.getElementById("peek");
+      const img = document.getElementById("peek-img");
+      const video = document.getElementById("peek-video");
+      const meta = document.getElementById("peek-meta");
+      const moving = item.kind === "video" && item.media;
+      if (!item.preview && !moving) return;
+      if (moving) {
+        img.hidden = true;
+        video.hidden = false;
+        if (video.getAttribute("src") !== item.media) video.src = item.media;
+        video.play().catch(() => {});
+      } else {
+        video.pause();
+        video.hidden = true;
+        img.hidden = false;
+        img.src = item.preview;
+      }
+      meta.textContent = item.meta && item.meta.length ? item.meta.join("\n") : "";
+      meta.hidden = !meta.textContent;
+      peek.hidden = false;
+      movePeek(event);
+    }
+    function bindPeek(node, item) {
+      if (!item.preview && !(item.kind === "video" && item.media)) return;
+      node.classList.add("peekable");
+      node.addEventListener("pointerenter", (event) => openPeek(item, event));
+      node.addEventListener("pointermove", movePeek);
+      node.addEventListener("pointerleave", closePeek);
+      node.addEventListener("focus", (event) => openPeek(item, event));
+      node.addEventListener("blur", closePeek);
+    }
+    function paintQueue(item, pct, speed, eta) {
+      const box = document.getElementById("queue");
+      const done = item.total && item.sent >= item.total;
+      let row = [...box.children].find((node) => node.dataset.name === item.name);
+      if (done) {
+        if (row) row.remove();
+        if (!box.children.length) document.getElementById("bar-fill").style.width = "0";
+        return;
+      }
+      if (!row) {
+        row = document.createElement("div");
+        row.className = "item queue-row";
+        row.dataset.name = item.name;
+        const title = document.createElement("p");
+        title.className = "queue-name";
+        const actions = document.createElement("div");
+        actions.className = "queue-actions";
+        const pause = document.createElement("button");
+        pause.type = "button";
+        pause.className = "ghost";
+        pause.textContent = t("pause");
+        pause.onclick = () => {
+          const next = pause.dataset.on !== "1";
+          pause.dataset.on = next ? "1" : "0";
+          pause.textContent = t(next ? "resume" : "pause");
+          if (window.pywebview) pywebview.api.transfer_pause(row.dataset.name, next);
+        };
+        const cancel = document.createElement("button");
+        cancel.type = "button";
+        cancel.className = "ghost";
+        cancel.textContent = t("cancel");
+        cancel.onclick = () => {
+          if (window.pywebview) pywebview.api.transfer_cancel(row.dataset.name);
+          row.remove();
+        };
+        actions.append(pause, cancel);
+        row.append(title, actions);
+        box.appendChild(row);
+      }
+      row.querySelector(".queue-name").textContent = [item.name, pct + "%", speed, eta].filter(Boolean).join("  ·  ");
+    }
     document.getElementById("clear").onclick = () => {
+      pendingSend = [];
+      paintPending();
       pywebview.api.clear_shares();
       flashButton(document.getElementById("clear"), "done_cleared");
     };
@@ -513,13 +862,14 @@
     document.getElementById("settings").onclick = () => pywebview.api.open_settings();
     document.getElementById("settings-close").onclick = () => document.getElementById("settings-modal").classList.remove("show");
     document.getElementById("settings-save").onclick = () => {
+      applyInboxFolder(document.getElementById("set-folder").value, true);
       pywebview.api.save_settings(
         document.getElementById("set-name").value,
         document.getElementById("set-folder").value,
         document.getElementById("set-limit").value,
         document.getElementById("set-slots").value,
         document.getElementById("set-expire").value,
-        document.getElementById("set-share").checked
+        true
       );
       document.getElementById("settings-modal").classList.remove("show");
     };
@@ -529,88 +879,218 @@
     };
     document.getElementById("modal-yes").onclick = () => { modal.classList.remove("show"); pywebview.api.answer(true); };
     document.getElementById("modal-no").onclick = () => { modal.classList.remove("show"); pywebview.api.answer(false); };
-    function fitQr() {
-      const image = document.getElementById("qr");
-      const line = document.querySelector(".address-line");
-      if (!image || image.hidden || !line) return;
-      const room = line.clientWidth - 188;
-      const size = Math.max(188, Math.min(240, room));
-      image.style.width = size + "px";
-      image.style.height = size + "px";
+    ["dragover", "drop"].forEach((type) => {
+      document.addEventListener(type, (event) => event.preventDefault());
+    });
+    const dropOverlay = document.getElementById("drop-overlay");
+    let dragDepth = 0;
+    document.addEventListener("dragenter", (event) => {
+      event.preventDefault();
+      if (event.dataTransfer && [...event.dataTransfer.types].includes("Files")) {
+        dragDepth += 1;
+        dropOverlay.classList.add("show");
+      }
+    });
+    document.addEventListener("dragleave", (event) => {
+      event.preventDefault();
+      dragDepth = Math.max(0, dragDepth - 1);
+      if (!dragDepth) dropOverlay.classList.remove("show");
+    });
+    document.addEventListener("drop", (event) => {
+      event.preventDefault();
+      dragDepth = 0;
+      dropOverlay.classList.remove("show");
+    });
+    function applyInboxFolder(folder, force) {
+      const input = document.getElementById("inbox-folder");
+      if (!folder || !input) return;
+      if (force || !input.value || input.value === publishedFolder) {
+        input.value = folder;
+        publishedFolder = folder;
+      }
     }
-    new ResizeObserver(fitQr).observe(document.querySelector(".address-copy"));
+    function applyMode(mode) {
+      document.body.classList.toggle("mode-pick", mode === "pick");
+      document.body.classList.toggle("mode-pc", mode === "pc");
+      document.body.classList.toggle("mode-phone", mode === "phone");
+      const from = document.getElementById("from-title");
+      const to = document.getElementById("to-title");
+      if (from) {
+        from.setAttribute("data-i18n", mode === "pc" ? "from_pc" : "from_phone");
+        from.textContent = t(from.getAttribute("data-i18n"));
+      }
+      if (to) {
+        to.setAttribute("data-i18n", mode === "pc" ? "to_pc" : "to_phone");
+        to.textContent = t(to.getAttribute("data-i18n"));
+      }
+      const modeLabel = document.getElementById("mode-box-label");
+      if (modeLabel && mode !== "pick") {
+        modeLabel.setAttribute("data-i18n", mode === "pc" ? "mode_pc" : "mode_phone");
+        modeLabel.textContent = t(modeLabel.getAttribute("data-i18n"));
+      }
+      if (mode === "pc" && window.peerSlots) window.peerSlots.focus();
+      if (mode !== "pc") {
+        document.body.classList.remove("pc-linked");
+        if (lastPc && lastPc.connected && window.pywebview) pywebview.api.disconnect_pc();
+      }
+    }
+    function paintZoom() {
+      const button = document.getElementById("win-zoom");
+      if (!button) return;
+      button.setAttribute("aria-label", t(zoomed ? "restore" : "maximize"));
+      button.classList.toggle("on", zoomed);
+      document.body.classList.toggle("zoomed", zoomed);
+    }
+    let showJoinQr = false;
+    let lastQr = "";
+    function paintLink(ready, qr, connected) {
+      const slot = document.getElementById("link-slot");
+      const image = document.getElementById("qr");
+      const badge = document.getElementById("connected");
+      const label = document.getElementById("connected-label");
+      const wash = badge.querySelector(".connect-wash");
+      if (qr) lastQr = qr;
+      if (!ready) {
+        image.hidden = true;
+        badge.hidden = true;
+        badge.classList.remove("arrived", "settled");
+        slot.hidden = true;
+        showJoinQr = false;
+        if (lastOnline !== false) {
+          label.textContent = "";
+          lastOnline = false;
+        }
+      } else if (connected && !showJoinQr) {
+        image.hidden = true;
+        slot.hidden = true;
+        badge.hidden = false;
+        if (lastOnline !== true) {
+          badge.classList.remove("settled");
+          if (wash) delete wash.dataset.show;
+          void badge.offsetWidth;
+          badge.classList.add("arrived");
+          if (wash) wash.dataset.show = "";
+          label.textContent = t("connected");
+          clearTimeout(badge._settle);
+          badge._settle = setTimeout(() => {
+            badge.classList.add("settled");
+            if (wash) delete wash.dataset.show;
+          }, 720);
+          lastOnline = true;
+        } else if (!label.textContent) {
+          label.textContent = t("connected");
+        }
+      } else if (connected && showJoinQr) {
+        badge.hidden = true;
+        if (lastQr) image.src = lastQr;
+        image.hidden = !lastQr;
+        slot.hidden = !lastQr;
+      } else {
+        showJoinQr = false;
+        if (qr) image.src = qr;
+        image.hidden = !qr;
+        badge.hidden = true;
+        badge.classList.remove("arrived", "settled");
+        slot.hidden = !qr;
+        if (lastOnline !== false) {
+          label.textContent = "";
+          lastOnline = false;
+        }
+      }
+      requestAnimationFrame(fitQr);
+    }
+    function fitQr() {
+      const slot = document.getElementById("link-slot");
+      const line = document.querySelector(".connect-card");
+      if (!slot || slot.hidden || !line) return;
+      const room = line.clientWidth - 168;
+      const size = Math.max(156, Math.min(200, room));
+      slot.style.width = size + "px";
+      slot.style.height = size + "px";
+    }
+    new ResizeObserver(fitQr).observe(document.querySelector(".connect-card"));
     function setPin(left, right) {
       document.getElementById("pin-a").textContent = left;
       document.getElementById("pin-b").textContent = right;
       requestAnimationFrame(fitQr);
     }
     setPin("0000", "0000");
-    const logo = document.getElementById("logo");
-    const face = logo.textContent;
-    logo.textContent = "";
-    const faceNode = document.createElement("span");
-    faceNode.className = "depth-face";
-    faceNode.textContent = face;
-    logo.appendChild(faceNode);
-    for (let layer = 1; layer <= 34; layer += 1) {
-      const slab = document.createElement("span");
-      slab.className = "depth-layer";
-      slab.setAttribute("aria-hidden", "true");
-      slab.textContent = face;
-      slab.style.transform = "translateZ(" + (-layer * 2.4) + "px)";
-      logo.appendChild(slab);
+    const lookKey = "localdrop-look";
+    const lookAlias = { glass: "nebula", violet: "purple-rain", green: "jungle", electric: "sapphire" };
+    const looks = ["nebula", "crimson", "sapphire", "jungle", "purple-rain", "moon", "tiffany"];
+    function canonLook(look) {
+      const mapped = lookAlias[look] || look;
+      return looks.includes(mapped) ? mapped : "nebula";
     }
-    let aimX = 0;
-    let aimY = 0;
-    let tiltX = 0;
-    let tiltY = 0;
-    let orbit = 0;
-    let lastTick = performance.now();
-    logo.addEventListener("pointermove", (event) => {
-      const box = logo.getBoundingClientRect();
-      aimX = ((event.clientX - box.left) / box.width - 0.5) * 16;
-      aimY = ((event.clientY - box.top) / box.height - 0.5) * -12;
+    function applyLook(look) {
+      const chosen = canonLook(look);
+      document.body.classList.remove("theme-glass", "theme-violet", "theme-green", "theme-electric");
+      looks.forEach((name) => document.body.classList.toggle("theme-" + name, name === chosen));
+      localStorage.setItem(lookKey, chosen);
+      document.querySelectorAll(".look-card").forEach((button) => {
+        button.setAttribute("aria-checked", button.dataset.look === chosen ? "true" : "false");
+      });
+      if (window.peerSlots) window.peerSlots.paintTheme();
+    }
+    document.querySelectorAll(".look-card").forEach((button) => {
+      button.onclick = () => {
+        applyLook(button.dataset.look);
+        if (window.pywebview) pywebview.api.set_appearance(button.dataset.look);
+      };
     });
-    logo.addEventListener("pointerleave", () => { aimX = 0; aimY = 0; });
-    function spinLogo(now) {
-      const step = Math.min(0.05, (now - lastTick) / 1000);
-      lastTick = now;
-      orbit += 0.35 * step;
-      const turnX = Math.sin(orbit) * 7.5;
-      const turnY = Math.cos(orbit * 0.8) * 5;
-      tiltX += (aimX + turnX - tiltX) * 0.14;
-      tiltY += (aimY + turnY - tiltY) * 0.14;
-      logo.style.transform = "rotateX(" + tiltY.toFixed(2) + "deg) rotateY(" + tiltX.toFixed(2) + "deg)";
-      requestAnimationFrame(spinLogo);
-    }
-    requestAnimationFrame(spinLogo);
-    const themeKey = "localdrop-theme";
-    const themeButton = document.getElementById("theme");
-    function paintTheme(dark, animate) {
-      document.body.classList.toggle("dark", dark);
-      themeButton.setAttribute("aria-checked", dark ? "true" : "false");
-      if (!animate) return;
-      themeButton.classList.add("moving");
-      clearTimeout(themeButton._timer);
-      themeButton._timer = setTimeout(() => themeButton.classList.remove("moving"), 320);
-    }
     applyLanguage(localStorage.getItem("localdrop-lang") === "it" ? "it" : "en");
-    document.getElementById("lang-en").onclick = () => {
+    document.getElementById("lang-switch").onclick = () => {
       nudgeLanguage();
-      applyLanguage("en");
-      if (window.pywebview) pywebview.api.set_language("en");
+      const next = lang === "it" ? "en" : "it";
+      applyLanguage(next);
+      if (window.pywebview) pywebview.api.set_language(next);
     };
-    document.getElementById("lang-it").onclick = () => {
-      nudgeLanguage();
-      applyLanguage("it");
-      if (window.pywebview) pywebview.api.set_language("it");
+    document.getElementById("pick-pc").onclick = () => applyMode("pc");
+    document.getElementById("pick-phone").onclick = () => applyMode("phone");
+    document.getElementById("activity-toggle").onclick = () => {
+      const button = document.getElementById("activity-toggle");
+      const panel = document.getElementById("activity-panel");
+      const open = button.getAttribute("aria-expanded") !== "true";
+      button.setAttribute("aria-expanded", open ? "true" : "false");
+      panel.hidden = !open;
     };
-    paintTheme(localStorage.getItem(themeKey) !== "light", false);
-    themeButton.onclick = () => {
-      const dark = !document.body.classList.contains("dark");
-      localStorage.setItem(themeKey, dark ? "dark" : "light");
-      paintTheme(dark, true);
+    document.getElementById("mode-back").onclick = () => applyMode("pick");
+    document.getElementById("connected").onclick = () => {
+      if (!lastOnline || !lastQr) return;
+      showJoinQr = !showJoinQr;
+      const ready = !!(lastLink && lastLink[0] && lastLink[0].length && !String(lastLink[0][0]).includes("127.0.0.1"));
+      paintLink(ready, lastQr, true);
     };
+    document.addEventListener("keydown", (event) => {
+      if (!document.body.classList.contains("mode-pc") || !window.peerSlots) return;
+      const field = event.target.closest("input, textarea");
+      if (field && field.id !== "peer-code") return;
+      if (!/^[0-9]$/.test(event.key) && event.key !== "Backspace") return;
+      if (document.activeElement && document.activeElement.classList.contains("code-slots__input")) return;
+      event.preventDefault();
+      window.peerSlots.focus();
+      window.peerSlots.press(event.key);
+    });
+    document.getElementById("win-min").onclick = () => { if (window.pywebview) pywebview.api.window_minimize(); };
+    document.getElementById("win-zoom").onclick = async () => {
+      if (!window.pywebview) return;
+      zoomed = !!(await pywebview.api.window_zoom());
+      paintZoom();
+    };
+    document.getElementById("win-close").onclick = () => { if (window.pywebview) pywebview.api.window_close(); };
+    window.peerSlots = mountCodeSlots(document.getElementById("peer-slots"), {
+      length: 8,
+      ariaLabel: "Code",
+      onChange(code) { document.getElementById("peer-code").value = code; },
+      onComplete(code) {
+        document.getElementById("peer-code").value = code;
+        if (window.pywebview) pywebview.api.connect_pc(code);
+      }
+    });
+    growClip();
+    paintSendState();
+    applyLook(canonLook(localStorage.getItem(lookKey) || "nebula"));
+    paintZoom();
   </script>
 </body>
 </html>

@@ -22,14 +22,46 @@ from app.network.adapters import interface_allowed, local_on_allowed_adapter
 from app.network.constants import PHONE_PORT
 from app.network.discovery import local_ipv4_networks, local_ipv6_link_networks
 from app.i18n import format_duration, normalize_language, tr
+from app.settings_store import _appearance
 from app.phone.cert import phone_material
 from app.phone.media import apply_capture_time, photo_metadata, thumbnail_bytes, thumbnail_data_url
 from app.security.key_guard import pem_file
 from app.security.validation import SecurityError, decoded_filename, unique_destination, validate_filename
+from app.transfer.bundle import bundle_members, extract_member, is_bundle, unpack_bundle
 
 log = logging.getLogger("localdrop")
 
 PARTIAL_SUFFIX = ".localdrop-partial"
+
+
+class _Stopped(Exception):
+    pass
+
+
+def _device_kind(agent: str) -> str:
+    text = agent.lower()
+    if "iphone" in text:
+        return "iPhone"
+    if "ipad" in text:
+        return "iPad"
+    if "android" in text:
+        return "Android"
+    if "windows" in text:
+        return "Windows"
+    if "mac os" in text or "macintosh" in text:
+        return "Mac"
+    return "Phone"
+
+
+def _file_card(file_id: str, path: Path, name: str) -> dict[str, object]:
+    kind, _mime = _media_kind(name)
+    return {
+        "id": file_id,
+        "name": name,
+        "preview": thumbnail_data_url(path) if kind == "image" else "",
+        "kind": kind,
+        "media": path.resolve().as_uri() if kind == "video" and path.is_file() else "",
+    }
 _RESERVED = {"CON", "PRN", "AUX", "NUL"} | {f"COM{i}" for i in range(1, 10)} | {f"LPT{i}" for i in range(1, 10)}
 _ID = re.compile(r"^[0-9a-f]{32}$")
 _PIN_TTL = 24 * 60 * 60
@@ -104,9 +136,16 @@ class PhoneBridge:
         self.share_clipboard = False
         self.expire_seconds = 300
         self.language = "en"
+        self.appearance = "nebula"
+        self._phones: dict[str, dict[str, object]] = {}
+        self._kicked: set[str] = set()
+        self._targets: dict[str, set[str]] = {}
+        self._paused: set[str] = set()
+        self._stopped: set[str] = set()
         self._born: dict[str, float] = {}
         self._clips: dict[str, dict[str, str]] = {}
         self._phone_refresh = False
+        self._phone_seen = 0.0
         self._sweep_stop = threading.Event()
 
     @property
@@ -192,6 +231,111 @@ class PhoneBridge:
             return []
         return [f"https://{host}:{self.port}" for host in hosts]
 
+    def note_phone(self, ip: str = "", agent: str = "", sending: str = "") -> None:
+        now = time.monotonic()
+        if not ip:
+            self._phone_seen = now
+            return
+        with self._lock:
+            if ip in self._kicked:
+                return
+            self._phone_seen = now
+            row = self._phones.get(ip)
+            fresh = row is None
+            if fresh:
+                row = {"seen": now, "name": self._fresh_name_locked(_device_kind(agent)), "sending": ""}
+                self._phones[ip] = row
+            row["seen"] = now
+            if sending:
+                row["sending"] = sending
+        if fresh:
+            self.rotate_link()
+
+    def phone_rows(self) -> list[dict[str, object]]:
+        now = time.monotonic()
+        with self._lock:
+            rows = []
+            for ip, row in self._phones.items():
+                seen = float(row["seen"])
+                if now - seen > 12:
+                    continue
+                rows.append({
+                    "id": ip,
+                    "name": str(row["name"]),
+                    "sending": str(row.get("sending") or ""),
+                    "online": now - seen <= 5,
+                })
+        rows.sort(key=lambda item: str(item["name"]))
+        return rows
+
+    def mark_sending(self, ip: str, name: str, done: bool) -> None:
+        if not ip:
+            return
+        with self._lock:
+            row = self._phones.get(ip)
+            if row is None:
+                return
+            row["seen"] = time.monotonic()
+            row["sending"] = "" if done else name
+
+    def _fresh_name_locked(self, kind: str) -> str:
+        used = {str(row.get("name") or "") for row in self._phones.values()}
+        if kind not in used:
+            return kind
+        number = 2
+        while f"{kind} {number}" in used:
+            number += 1
+        return f"{kind} {number}"
+
+    def drop_phone(self, ip: str) -> None:
+        with self._lock:
+            self._phones.pop(ip, None)
+            if ip:
+                self._kicked.add(ip)
+            now = time.monotonic()
+            if not any(now - float(row["seen"]) <= 5 for row in self._phones.values()):
+                self._phone_seen = 0.0
+
+    def allow_phone(self, ip: str) -> None:
+        with self._lock:
+            self._kicked.discard(ip)
+
+    def phone_kicked(self, ip: str) -> bool:
+        with self._lock:
+            return ip in self._kicked
+
+    def set_transfer_paused(self, name: str, paused: bool) -> None:
+        with self._lock:
+            if paused:
+                self._paused.add(name)
+            else:
+                self._paused.discard(name)
+
+    def stop_transfer(self, name: str) -> None:
+        with self._lock:
+            self._stopped.add(name)
+            self._paused.discard(name)
+            for file_id, path in list(self._shares.items()):
+                if self._names.get(file_id, path.name) == name:
+                    self._shares.pop(file_id, None)
+                    self._targets.pop(file_id, None)
+                    self._born.pop(f"share:{file_id}", None)
+        self._emit("phone-shares", self.share_entries())
+
+    def transfer_hold(self, name: str) -> str:
+        with self._lock:
+            if name in self._stopped:
+                self._stopped.discard(name)
+                self._paused.discard(name)
+                return "stop"
+            if name in self._paused:
+                return "pause"
+        return "go"
+
+    def phone_online(self, grace: float = 5.0) -> bool:
+        seen = self._phone_seen
+        return seen > 0.0 and time.monotonic() - seen <= grace
+
     def fresh_ticket(self) -> str:
         now = time.monotonic()
         with self._lock:
@@ -242,7 +386,8 @@ class PhoneBridge:
         folder.mkdir(parents=True, exist_ok=True)
         return file_id, folder / file_id
 
-    def share(self, paths: list[Path]) -> None:
+    def share(self, paths: list[Path], targets: list[str] | None = None) -> None:
+        chosen = {str(ip) for ip in (targets or []) if str(ip).strip()}
         with self._lock:
             for path in paths:
                 if not path.is_file():
@@ -254,6 +399,8 @@ class PhoneBridge:
                 self._shares[file_id] = path
                 self._names[file_id] = self._names.get(str(path), path.name)
                 self._born[f"share:{file_id}"] = time.monotonic()
+                if chosen:
+                    self._targets[file_id] = set(chosen)
         self._emit("phone-shares", self.share_entries())
         self._emit("phone-sent", self.pc_sent_entries())
 
@@ -261,6 +408,7 @@ class PhoneBridge:
         with self._lock:
             for file_id in self._shares:
                 self._born.pop(f"share:{file_id}", None)
+                self._targets.pop(file_id, None)
             self._shares.clear()
         self._emit("phone-shares", [])
         self._emit("phone-sent", self.pc_sent_entries())
@@ -388,10 +536,10 @@ class PhoneBridge:
         for old in removed:
             shutil.rmtree(old.parent, ignore_errors=True)
 
-    def share_entries(self) -> list[dict[str, str]]:
+    def share_entries(self) -> list[dict[str, object]]:
         with self._lock:
             return [
-                {"name": self._names.get(file_id, path.name), "preview": thumbnail_data_url(path)}
+                _file_card(file_id, path, self._names.get(file_id, path.name))
                 for file_id, path in self._shares.items()
             ]
 
@@ -455,6 +603,11 @@ class PhoneBridge:
             self._scope_lock.clear()
         self._emit("phone-log", tr(self.language, "pin_regenerated"))
 
+    def rotate_link(self) -> None:
+        self.regenerate_pin()
+        with self._lock:
+            self._drop_ticket_locked(self._ticket)
+
     def _expire_pin_locked(self, now: float) -> None:
         if now - self._pin_born < _PIN_TTL:
             return
@@ -489,13 +642,10 @@ class PhoneBridge:
             items = []
             for file_id, path in self._inbox.items():
                 size = path.stat().st_size if path.is_file() else 0
-                items.append({
-                    "id": file_id,
-                    "name": self._names.get(file_id, path.name),
-                    "size": size,
-                    "preview": thumbnail_data_url(path),
-                    "meta": photo_metadata(path),
-                })
+                card = _file_card(file_id, path, self._names.get(file_id, path.name))
+                card["size"] = size
+                card["meta"] = photo_metadata(path)
+                items.append(card)
             return items
 
     def save_incoming(self, file_ids: list[str], directory: str) -> None:
@@ -514,6 +664,13 @@ class PhoneBridge:
                 label = self._names.get(file_id, "file")
                 partial: Path | None = None
                 try:
+                    if is_bundle(source):
+                        target = unpack_bundle(source, folder)
+                        source.unlink(missing_ok=True)
+                        del self._inbox[file_id]
+                        self._born.pop(f"in:{file_id}", None)
+                        saved.append(target)
+                        continue
                     target = unique_destination(folder, label)
                     partial = target.with_name(target.name + PARTIAL_SUFFIX)
                     shutil.copy2(source, partial)
@@ -536,15 +693,20 @@ class PhoneBridge:
         if file_ids and not saved:
             self._emit("phone-log", tr(self.language, "save_failed"))
 
-    def report_progress(self, name: str, sent: int, total: int, started: float | None = None) -> None:
+    def report_progress(self, name: str, sent: int, total: int, started: float | None = None, way: str = "out", ip: str = "") -> None:
+        self.note_phone(ip)
         finished = total > 0 and sent >= total
+        self.mark_sending(ip, name, finished)
         now = time.monotonic()
         if not finished and now - self._last_progress < 0.25:
             return
         self._last_progress = now
-        payload: dict[str, object] = {"name": name, "sent": sent, "total": max(total, 1)}
+        payload: dict[str, object] = {"name": name, "sent": sent, "total": max(total, 1), "way": way}
         if started is not None:
-            payload["seconds"] = round(max(0.0, now - started), 1)
+            elapsed = max(now - started, 0.001)
+            payload["seconds"] = round(elapsed, 1)
+            payload["speed"] = int(sent / elapsed)
+            payload["eta"] = round(max(total - sent, 0) / (sent / elapsed), 1) if sent else 0
         self._emit("phone-progress", payload)
 
     def discard_incoming(self, file_ids: list[str]) -> None:
@@ -560,9 +722,19 @@ class PhoneBridge:
         with self._lock:
             return list(self._received)
 
-    def snapshot(self) -> tuple[list[tuple[str, str]], list[str]]:
+    def _visible_locked(self, file_id: str, ip: str) -> bool:
+        targets = self._targets.get(file_id)
+        if not targets or not ip:
+            return True
+        return ip in targets
+
+    def snapshot(self, ip: str = "") -> tuple[list[tuple[str, str]], list[str]]:
         with self._lock:
-            shares = [(file_id, self._names.get(file_id, path.name)) for file_id, path in self._shares.items()]
+            shares = [
+                (file_id, self._names.get(file_id, path.name))
+                for file_id, path in self._shares.items()
+                if self._visible_locked(file_id, ip)
+            ]
             received = list(self._received)
         return shares, received
 
@@ -771,6 +943,8 @@ class _Handler(BaseHTTPRequestHandler):
     timeout = 600
 
     def log_message(self, fmt: str, *args: object) -> None:
+        if args and ("/pulse " in str(args[0]) or "/desk " in str(args[0])):
+            return
         log.info("Phone %s", _redact_log(fmt % args))
 
     def do_GET(self) -> None:
@@ -778,6 +952,12 @@ class _Handler(BaseHTTPRequestHandler):
             return
         bridge: PhoneBridge = self.server.bridge
         path = urlsplit(self.path).path
+        if path == "/look":
+            self._json(200, {"look": _appearance(bridge.appearance)})
+            return
+        if path.startswith("/bundle/"):
+            self._bundle(bridge, path)
+            return
         if path.startswith("/file/"):
             file_id, gate = _split_id(path, "/file/")
             if not self._authorized():
@@ -806,7 +986,7 @@ class _Handler(BaseHTTPRequestHandler):
                 _kind, mime = _media_kind(target.name)
                 self._send_file(target, mime)
                 return
-            self._html(200, _gallery_page(file_id, bridge._names.get(file_id, target.name), bridge.language, bridge.form_token))
+            self._html(200, _gallery_page(file_id, bridge._names.get(file_id, target.name), bridge.language, bridge.form_token, bridge.appearance))
             return
         if path.startswith("/preview/"):
             file_id, gate = _split_id(path, "/preview/")
@@ -841,6 +1021,26 @@ class _Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(data)
             return
+        if path == "/desk":
+            if not self._authorized():
+                self._json(401, {"ok": False})
+                return
+            shares, _received = bridge.snapshot()
+            self._json(200, {
+                "ok": True,
+                "name": str(getattr(bridge, "device_name", "")),
+                "csrf": bridge.form_token,
+                "shares": [{"id": file_id, "name": name} for file_id, name in shares],
+            })
+            return
+        if path == "/pulse":
+            if not self._authorized():
+                self._json(401, {"ok": False})
+                return
+            self.send_response(204)
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            return
         if path == "/clips":
             if not self._authorized():
                 self._json(401, {"ok": False})
@@ -859,6 +1059,32 @@ class _Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(script)
             return
+        if path == "/code-slots.js":
+            script_path = Path(__file__).resolve().parent.parent / "gui" / "code-slots.js"
+            if not script_path.is_file():
+                self._html(404, self._msg("page_missing"))
+                return
+            data = script_path.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/javascript; charset=utf-8")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(data)
+            return
+        if path == "/glass-surface.js":
+            surface_path = Path(__file__).resolve().parent.parent / "gui" / "glass-surface.js"
+            if not surface_path.is_file():
+                self._html(404, self._msg("page_missing"))
+                return
+            surface = surface_path.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/javascript; charset=utf-8")
+            self.send_header("Content-Length", str(len(surface)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(surface)
+            return
         if path == "/glass.css":
             css = _glass_css().encode("utf-8")
             self.send_response(200)
@@ -867,6 +1093,20 @@ class _Handler(BaseHTTPRequestHandler):
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
             self.wfile.write(css)
+            return
+        if path.startswith("/themes/"):
+            name = Path(path).name
+            theme_file = Path(__file__).resolve().parent.parent / "gui" / "themes" / name
+            if not re.fullmatch(r"[a-z0-9-]+\.png", name) or not theme_file.is_file():
+                self._html(404, self._msg("page_missing"))
+                return
+            data = theme_file.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(data)
             return
         if path != "/":
             self._html(404, self._msg("page_missing"))
@@ -894,8 +1134,8 @@ class _Handler(BaseHTTPRequestHandler):
             elapsed = _query_seconds(query)
             notice = tr(bridge.language, "notice_ok_time", time=format_duration(elapsed)) if elapsed is not None else tr(bridge.language, "notice_ok")
         error = tr(bridge.language, "too_big") if "err=size" in query else ""
-        shares, received = bridge.snapshot()
-        self._html(200, _home_page(shares, received, bridge.sent_uploads(), notice, error, bridge.gate, bridge.form_token, bridge.language))
+        shares, received = bridge.snapshot(self.client_address[0])
+        self._html(200, _home_page(shares, received, bridge.sent_uploads(), notice, error, bridge.gate, bridge.form_token, bridge.language, bridge.appearance))
 
     def do_POST(self) -> None:
         if self._refuse_outsider():
@@ -927,6 +1167,7 @@ class _Handler(BaseHTTPRequestHandler):
             if not bridge.check_pin(fields.get("pin", ""), self.client_address[0]):
                 self._html(401, self._login("bad_pin"))
                 return
+            bridge.allow_phone(self.client_address[0])
             bridge._open_session()
             self.send_response(303)
             self.send_header("Location", "/")
@@ -998,14 +1239,41 @@ class _Handler(BaseHTTPRequestHandler):
             return
         self._html(400, self._msg("none_received"))
 
+    def _bundle(self, bridge: PhoneBridge, path: str) -> None:
+        if not self._authorized():
+            self._html(401, self._login("enter_code"))
+            return
+        parts = [part for part in path.removeprefix("/bundle/").split("/") if part]
+        if not parts or not _ID.match(parts[0]):
+            self._html(404, self._msg("not_found"))
+            return
+        target = bridge.shared_file(parts[0])
+        if target is None or not is_bundle(target):
+            self._html(404, self._msg("not_found"))
+            return
+        if len(parts) == 1:
+            self._html(200, _bundle_page(parts[0], target, bridge.language, bridge.form_token, bridge.appearance))
+            return
+        if len(parts) == 2 and parts[1].isdigit():
+            extracted = extract_member(target, int(parts[1]), bridge._staging)
+            if extracted is None:
+                self._html(404, self._msg("not_found"))
+                return
+            try:
+                self._send_file(extracted, download_name=extracted.name)
+            finally:
+                extracted.unlink(missing_ok=True)
+            return
+        self._html(404, self._msg("not_found"))
+
     def _login(self, key: str = "") -> str:
         bridge: PhoneBridge = self.server.bridge
         message = tr(bridge.language, key) if key else ""
-        return _login_page(message, bridge.form_token, bridge.language)
+        return _login_page(message, bridge.form_token, bridge.language, bridge.appearance)
 
     def _msg(self, key: str) -> str:
         bridge: PhoneBridge = self.server.bridge
-        return _message_page(tr(bridge.language, key), bridge.language, bridge.form_token)
+        return _message_page(tr(bridge.language, key), bridge.language, bridge.form_token, bridge.appearance)
 
     def _authorized(self) -> bool:
         bridge: PhoneBridge = self.server.bridge
@@ -1016,6 +1284,9 @@ class _Handler(BaseHTTPRequestHandler):
                 token = item[3:]
         if len(token) != len(bridge.token) or not hmac.compare_digest(token, bridge.token):
             return False
+        if bridge.phone_kicked(self.client_address[0]):
+            return False
+        bridge.note_phone(self.client_address[0], self.headers.get("User-Agent", ""))
         bridge.adopt_session()
         return True
 
@@ -1055,15 +1326,22 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
         sent = 0
+        remote = self.client_address[0]
         with path.open("rb") as handle:
             while True:
+                hold = self.server.bridge.transfer_hold(shown)
+                if hold == "stop":
+                    break
+                if hold == "pause":
+                    time.sleep(0.15)
+                    continue
                 chunk = handle.read(64 * 1024)
                 if not chunk:
                     break
                 self.wfile.write(chunk)
                 sent += len(chunk)
-                self.server.bridge.report_progress(path.name, sent, size, begun)
-        self.server.bridge.report_progress(path.name, sent, size or 1, begun)
+                self.server.bridge.report_progress(shown, sent, size, begun, "out", remote)
+        self.server.bridge.report_progress(shown, sent, size or 1, begun, "out", remote)
 
     def _json(self, status: int, payload: dict) -> None:
         data = json.dumps(payload).encode("utf-8")
@@ -1151,14 +1429,22 @@ def _save_upload(handler: _Handler, bridge: PhoneBridge) -> tuple[int, str, floa
             return finish(saved, "bad")
         partial = destination.with_name(destination.name + PARTIAL_SUFFIX)
         file_started = time.monotonic()
+        remote = handler.client_address[0]
         try:
             sent = 0
 
             def write(chunk: bytes) -> None:
                 nonlocal sent
+                while True:
+                    hold = bridge.transfer_hold(filename)
+                    if hold == "stop":
+                        raise _Stopped()
+                    if hold != "pause":
+                        break
+                    time.sleep(0.15)
                 handle.write(chunk)
                 sent += len(chunk)
-                bridge.report_progress(filename, sent, length, file_started)
+                bridge.report_progress(filename, sent, length, file_started, "in", remote)
 
             with partial.open("wb") as handle:
                 state = reader.stream_until(b"\r\n--" + boundary, bridge.max_file_bytes, write)
@@ -1166,6 +1452,10 @@ def _save_upload(handler: _Handler, bridge: PhoneBridge) -> tuple[int, str, floa
                 partial.unlink(missing_ok=True)
                 return finish(saved, "size" if state == "big" else "bad")
             os.replace(partial, destination)
+        except _Stopped:
+            partial.unlink(missing_ok=True)
+            bridge.mark_sending(remote, filename, True)
+            return finish(saved, "bad")
         except OSError:
             partial.unlink(missing_ok=True)
             log.exception("Phone upload failed")
@@ -1389,53 +1679,33 @@ def _lang_switch(lang: str, csrf: str) -> str:
     )
 
 
-def _page(body: str, lang: str = "en", csrf: str = "") -> str:
+def _page(body: str, lang: str = "en", csrf: str = "", look: str = "nebula") -> str:
     chosen = normalize_language(lang)
+    theme = _appearance(look)
     return (
         f"<!DOCTYPE html><html lang=\"{chosen}\"><head><meta charset=\"utf-8\">"
         "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
-        "<title>LocalDrop</title><link rel=\"stylesheet\" href=\"/glass.css\"></head><body class=\"phone\">"
+        "<title>LocalDrop</title><link rel=\"stylesheet\" href=\"/glass.css\"></head>"
+        f"<body class=\"phone theme-{theme}\">"
         "<div class=\"shell\"><header class=\"head\">"
         "<div class=\"logo-wrap\"><h1 class=\"depth\" id=\"logo\">LocalDrop</h1></div>"
-        f"<div class=\"top\">{_lang_switch(chosen, csrf)}"
-        f"<button class=\"squish\" id=\"theme\" type=\"button\" role=\"switch\" aria-checked=\"true\" aria-label=\"{tr(chosen, 'theme')}\">"
-        "<span class=\"squish-knob\">"
-        "<img class=\"squish-moon\" src=\"/svg/moon.svg\" alt=\"\">"
-        "<img class=\"squish-sun\" src=\"/svg/sun.svg\" alt=\"\">"
-        "</span></button></div></header>"
-        f"{body}</div><script>"
-        "const themeKey='localdrop-theme';"
-        "const themeButton=document.getElementById('theme');"
-        "function paintTheme(dark,animate){"
-        "document.body.classList.toggle('dark',dark);"
-        "if(!themeButton)return;"
-        "themeButton.setAttribute('aria-checked',dark?'true':'false');"
-        "if(!animate)return;"
-        "themeButton.classList.add('moving');"
-        "clearTimeout(themeButton._timer);"
-        "themeButton._timer=setTimeout(()=>themeButton.classList.remove('moving'),320);"
-        "}"
-        "paintTheme(localStorage.getItem(themeKey)!=='light',false);"
-        "if(themeButton)themeButton.onclick=()=>{const dark=!document.body.classList.contains('dark');localStorage.setItem(themeKey,dark?'dark':'light');paintTheme(dark,true);};"
-        "const logo=document.getElementById('logo');"
-        "if(logo){const face=logo.textContent;logo.textContent='';"
-        "const faceNode=document.createElement('span');faceNode.className='depth-face';faceNode.textContent=face;logo.appendChild(faceNode);"
-        "for(let layer=1;layer<=34;layer+=1){const slab=document.createElement('span');slab.className='depth-layer';"
-        "slab.setAttribute('aria-hidden','true');slab.textContent=face;slab.style.transform='translateZ('+(-layer*2.4)+'px)';logo.appendChild(slab);}"
-        "let aimX=0,aimY=0,tiltX=0,tiltY=0,orbit=0,lastTick=performance.now();"
-        "logo.addEventListener('pointermove',(event)=>{const box=logo.getBoundingClientRect();"
-        "aimX=((event.clientX-box.left)/box.width-0.5)*16;aimY=((event.clientY-box.top)/box.height-0.5)*-12;});"
-        "logo.addEventListener('pointerleave',()=>{aimX=0;aimY=0;});"
-        "function spinLogo(now){const step=Math.min(0.05,(now-lastTick)/1000);lastTick=now;orbit+=0.35*step;"
-        "const turnX=Math.sin(orbit)*7.5;const turnY=Math.cos(orbit*0.8)*5;"
-        "tiltX+=(aimX+turnX-tiltX)*0.14;tiltY+=(aimY+turnY-tiltY)*0.14;"
-        "logo.style.transform='rotateX('+tiltY.toFixed(2)+'deg) rotateY('+tiltX.toFixed(2)+'deg)';requestAnimationFrame(spinLogo);}"
-        "requestAnimationFrame(spinLogo);}"
+        f"<div class=\"top\">{_lang_switch(chosen, csrf)}</div></header>"
+        f"{body}</div><script src=\"/glass-surface.js\"></script><script>"
+        "const looks=['nebula','crimson','sapphire','jungle','purple-rain','moon','tiffany'];"
+        "const alias={glass:'nebula',violet:'purple-rain',green:'jungle',electric:'sapphire'};"
+        "let shownLook='';"
+        "async function paintLook(){if(document.hidden)return;try{const data=await (await fetch('/look')).json();"
+        "const raw=alias[data.look]||data.look;const look=looks.includes(raw)?raw:'nebula';"
+        "if(look===shownLook)return;shownLook=look;"
+        "document.body.classList.add('phone');"
+        "looks.forEach((name)=>document.body.classList.toggle('theme-'+name,name===look));"
+        "}catch(error){}}"
+        "paintLook();setInterval(paintLook,1500);"
         "</script></body></html>"
     )
 
 
-def _login_page(message: str, csrf: str = "", lang: str = "en") -> str:
+def _login_page(message: str, csrf: str = "", lang: str = "en", look: str = "nebula") -> str:
     note = f"<p class=\"note\">{_esc(message)}</p>" if message else ""
     copy = json.dumps(
         {
@@ -1454,9 +1724,10 @@ def _login_page(message: str, csrf: str = "", lang: str = "en") -> str:
     return _page(
         f"<p class=\"subtitle\">{_esc(tr(lang, 'pin_prompt'))}</p>"
         + note
-        + "<section class=\"glass\"><form method=\"post\" action=\"/unlock\">"
+        + "<section class=\"glass\"><form method=\"post\" action=\"/unlock\" id=\"unlock\">"
         + _csrf_field(csrf)
-        + f"<input class=\"code-input\" name=\"pin\" inputmode=\"numeric\" autocomplete=\"one-time-code\" maxlength=\"8\" autofocus placeholder=\"{_esc(tr(lang, 'pin_placeholder'))}\">"
+        + "<div id=\"pin-slots\"></div>"
+        + "<input class=\"code-input\" type=\"hidden\" name=\"pin\" id=\"pin\">"
         + f"<button class=\"primary\" type=\"submit\">{_icon('check.svg')}{_esc(tr(lang, 'enter'))}</button></form>"
         + f"<button class=\"ghost scan-open\" id=\"scan\" type=\"button\">{camera}{_esc(tr(lang, 'scan_qr'))}</button>"
         + "<p class=\"hint scan-status\" id=\"scan-status\"></p></section>"
@@ -1465,11 +1736,29 @@ def _login_page(message: str, csrf: str = "", lang: str = "en") -> str:
         + "<div class=\"scan-frame\"></div>"
         + "<p class=\"scan-note\" id=\"scan-note\"></p>"
         + f"<button class=\"ghost scan-close\" id=\"scan-close\" type=\"button\">{_esc(tr(lang, 'scan_close'))}</button></div>"
-        + "<script src=\"/jsqr.js\"></script><script>"
+        + "<script src=\"/code-slots.js\"></script><script src=\"/jsqr.js\"></script><script>"
         + _scan_script(copy)
+        + _pin_slots_script(bool(message))
         + "</script>",
         lang,
         csrf,
+        look,
+    )
+
+
+def _pin_slots_script(failed: bool) -> str:
+    flag = "true" if failed else "false"
+    return (
+        "const pinSlots=mountCodeSlots(document.getElementById('pin-slots'),{length:8,autoFocus:true,ariaLabel:'Code',"
+        "onChange(code){document.getElementById('pin').value=code;},"
+        "onComplete(code){document.getElementById('pin').value=code;document.getElementById('unlock').requestSubmit();}});"
+        "document.getElementById('unlock').addEventListener('submit',async(event)=>{event.preventDefault();"
+        "const body=new URLSearchParams(new FormData(event.target));"
+        "try{const response=await fetch('/unlock',{method:'POST',body,credentials:'same-origin',redirect:'follow'});"
+        "if(response.ok){pinSlots.paintTheme();pinSlots.setStatus('success');window.setTimeout(()=>{location.href='/';},700);return;}"
+        "}catch(error){}"
+        "pinSlots.setStatus('error');});"
+        f"if({flag})pinSlots.setStatus('error');"
     )
 
 
@@ -1593,6 +1882,7 @@ def _home_page(
     gate: str,
     csrf: str,
     lang: str = "en",
+    look: str = "nebula",
 ) -> str:
     parts = []
     if notice:
@@ -1604,8 +1894,11 @@ def _home_page(
     parts.append("<div class=\"list\" id=\"local-preview\"></div>")
     parts.append("<form class=\"upload\" method=\"post\" action=\"/upload\" enctype=\"multipart/form-data\">")
     parts.append(_csrf_field(csrf))
-    parts.append("<input id=\"files\" type=\"file\" name=\"files\" multiple required>")
-    parts.append(f"<button class=\"primary\" type=\"submit\">{_icon('upload.svg')}{_esc(tr(lang, 'send_computer'))}</button></form>")
+    parts.append("<input id=\"files\" class=\"file-native\" type=\"file\" name=\"files\" multiple>")
+    parts.append("<input id=\"folder-files\" class=\"file-native\" type=\"file\" multiple webkitdirectory>")
+    parts.append(f"<label class=\"ghost file-pick\" for=\"files\">{_icon('upload.svg')}{_esc(tr(lang, 'choose_files'))}</label>")
+    parts.append(f"<label class=\"ghost file-pick\" for=\"folder-files\">{_icon('folder.svg')}{_esc(tr(lang, 'choose_folder'))}</label>")
+    parts.append("</form><div class=\"list\" id=\"queue\"></div>")
     if sent:
         parts.append(f"<p class=\"empty\" style=\"margin-top:12px\">{_esc(tr(lang, 'already_sent'))}</p><div class=\"list\">")
         for file_id, name in sent:
@@ -1631,24 +1924,47 @@ def _home_page(
         parts.append("<div class=\"list\">")
         for file_id, name in shares:
             kind, _mime = _media_kind(name)
-            parts.append(f"<a class=\"file-link secondary\" href=\"/file/{file_id}\" data-name=\"{_esc(name)}\">{_icon('document.svg')}{_esc(name)}</a>")
+            bundled = name.lower().endswith(".ldzip")
+            href = f"/bundle/{file_id}" if bundled else f"/file/{file_id}"
+            marker = " data-bundle=\"1\"" if bundled else ""
+            parts.append(f"<a class=\"file-link secondary\" href=\"{href}\" data-name=\"{_esc(name)}\"{marker}>{_icon('document.svg')}{_esc(name)}</a>")
             if kind == "image":
                 parts.append(f"<img class=\"preview\" src=\"/preview/{file_id}\" alt=\"\">")
-                parts.append(f"<a class=\"primary\" href=\"/view/{file_id}\" style=\"margin-top:8px\">{_icon('save.svg')}{_esc(tr(lang, 'save_photos'))}</a>")
+                parts.append(
+                    f"<button class=\"primary save-share\" type=\"button\" data-href=\"/file/{file_id}\" data-name=\"{_esc(name)}\">"
+                    f"{_icon('save.svg')}{_esc(tr(lang, 'save_photos'))}</button>"
+                )
             elif kind == "video":
-                parts.append(f"<a class=\"primary\" href=\"/view/{file_id}\" style=\"margin-top:8px\">{_icon('save.svg')}{_esc(tr(lang, 'save_video'))}</a>")
+                parts.append(
+                    f"<button class=\"primary save-share\" type=\"button\" data-href=\"/file/{file_id}\" data-name=\"{_esc(name)}\">"
+                    f"{_icon('save.svg')}{_esc(tr(lang, 'save_video'))}</button>"
+                )
         parts.append("</div>")
+    parts.append(f"<p class=\"hint\" style=\"margin-top:10px\">{_esc(tr(lang, 'share_hint'))}</p>")
     parts.append("</section>")
     parts.append(
         f"<button class=\"ghost history-clear\" id=\"history-clear\" type=\"button\">{_icon('cartoon-close-cross.svg')}"
         f"<span data-done=\"{_esc(tr(lang, 'history_cleared'))}\">{_esc(tr(lang, 'clear_history'))}</span></button>"
     )
     parts.append(
+        f"<div class=\"drop-hint\" id=\"drop-hint\" aria-hidden=\"true\"><span>{_esc(tr(lang, 'drop_here'))}</span></div>"
+    )
+    parts.append(
         "<script>"
-        f"const ldCopy={json.dumps({'clip_open': tr(lang, 'clip_open'), 'clip_closed': tr(lang, 'clip_closed'), 'from_computer': tr(lang, 'from_computer'), 'sent_computer': tr(lang, 'sent_computer'), 'seconds_left': tr(lang, 'seconds_left'), 'copy': tr(lang, 'copy'), 'sending': tr(lang, 'sending')}, ensure_ascii=False)};"
+        f"const ldCopy={json.dumps({'clip_open': tr(lang, 'clip_open'), 'clip_closed': tr(lang, 'clip_closed'), 'from_computer': tr(lang, 'from_computer'), 'sent_computer': tr(lang, 'sent_computer'), 'seconds_left': tr(lang, 'seconds_left'), 'copy': tr(lang, 'copy'), 'sending': tr(lang, 'sending'), 'pause': tr(lang, 'pause'), 'resume': tr(lang, 'resume'), 'cancel': tr(lang, 'cancel')}, ensure_ascii=False)};"
         f"const ldHeaders={{'X-LocalDrop-CSRF':'{csrf}'}};"
         "const input=document.getElementById('files');"
         "const local=document.getElementById('local-preview');"
+        "const dropHint=document.getElementById('drop-hint');"
+        "if(dropHint){let dragDepth=0;const paintDrop=(on)=>dropHint.classList.toggle('show',on);"
+        "['dragover','drop'].forEach((type)=>document.addEventListener(type,(event)=>event.preventDefault()));"
+        "document.addEventListener('dragenter',(event)=>{event.preventDefault();"
+        "if(event.dataTransfer&&[...event.dataTransfer.types].includes('Files')){dragDepth+=1;paintDrop(true);}});"
+        "document.addEventListener('dragleave',(event)=>{event.preventDefault();dragDepth=Math.max(0,dragDepth-1);if(!dragDepth)paintDrop(false);});"
+        "document.addEventListener('drop',(event)=>{event.preventDefault();dragDepth=0;paintDrop(false);"
+        "const files=[...((event.dataTransfer&&event.dataTransfer.files)||[])];if(!files.length)return;"
+        "try{const transfer=new DataTransfer();files.forEach((file)=>transfer.items.add(file));input.files=transfer.files;"
+        "input.dispatchEvent(new Event('change'));}catch(error){}});}"
         "const fill=document.getElementById('bar-fill');"
         "const label=document.getElementById('bar-label');"
         "function formatDuration(seconds){const value=Math.max(0,Number(seconds)||0);"
@@ -1657,22 +1973,90 @@ def _home_page(
         "return rest?minutes+' min '+rest+' s':minutes+' min';}"
         "function setBar(name,pct,seconds){fill.style.width=pct+'%';"
         "label.textContent=name+' '+pct+'%'+(seconds==null?'':' · '+formatDuration(seconds));}"
-        "input.addEventListener('change',()=>{local.innerHTML='';[...input.files].forEach(file=>{"
-        "if(!file.type.startsWith('image/'))return;const img=document.createElement('img');"
-        "img.className='preview';img.src=URL.createObjectURL(file);local.appendChild(img);});});"
-        "document.querySelector('form.upload').addEventListener('submit',(event)=>{"
-        "event.preventDefault();const xhr=new XMLHttpRequest();xhr.open('POST','/upload');"
-        "const started=performance.now();"
+        "const queueBox=document.getElementById('queue');"
+        "const jobs=[];let pumping=false;let holdQueue=false;"
+        "function formatSpeed(bytes){const value=Number(bytes)||0;if(value<1024)return Math.round(value)+' B/s';"
+        "if(value<1048576)return (value/1024).toFixed(1)+' KB/s';return (value/1048576).toFixed(1)+' MB/s';}"
+        "function queueLabel(job){const bits=[job.file.name];if(job.pct!=null)bits.push(job.pct+'%');"
+        "if(job.speed)bits.push(formatSpeed(job.speed));if(job.eta!=null)bits.push(formatDuration(job.eta));return bits.join(' · ');}"
+        "function paintQueue(){if(!queueBox)return;const signature=jobs.map((job)=>job.file.name).join('\\n');"
+        "if(queueBox.dataset.signature===signature){[...queueBox.children].forEach((row,index)=>{const job=jobs[index];"
+        "const title=row.querySelector('.queue-name');if(title)title.textContent=queueLabel(job);"
+        "const pause=row.querySelector('button');if(pause)pause.textContent=job.state==='pause'?ldCopy.resume:ldCopy.pause;});return;}"
+        "queueBox.dataset.signature=signature;queueBox.innerHTML='';jobs.forEach((job)=>{"
+        "const row=document.createElement('div');row.className='item queue-row';"
+        "const title=document.createElement('p');title.className='queue-name';"
+        "title.textContent=queueLabel(job);row.appendChild(title);"
+        "const actions=document.createElement('div');actions.className='queue-actions';"
+        "const pause=document.createElement('button');pause.type='button';pause.className='ghost';"
+        "pause.textContent=job.state==='pause'?ldCopy.resume:ldCopy.pause;"
+        "pause.onclick=()=>{if(job.state==='send'){job.state='pause';holdQueue=true;if(job.xhr)job.xhr.abort();}else if(job.state==='pause'){job.state='wait';holdQueue=false;pump();}};"
+        "const cancel=document.createElement('button');cancel.type='button';cancel.className='ghost';cancel.textContent=ldCopy.cancel;"
+        "cancel.onclick=()=>{job.state='stop';if(job.xhr)job.xhr.abort();const index=jobs.indexOf(job);if(index>=0)jobs.splice(index,1);paintQueue();pump();};"
+        "actions.appendChild(pause);actions.appendChild(cancel);row.appendChild(actions);queueBox.appendChild(row);});}"
+        "function uploadJob(job){return new Promise((resolve,reject)=>{"
+        "const xhr=new XMLHttpRequest();job.xhr=xhr;const body=new FormData();body.append('files',job.file,job.file.name);"
+        "let last=0;let stamp=performance.now();xhr.open('POST','/upload');"
         "Object.entries(ldHeaders).forEach(([key,value])=>xhr.setRequestHeader(key,value));"
-        "xhr.upload.onprogress=(e)=>{if(e.lengthComputable)setBar(ldCopy.sending,Math.round(e.loaded*100/e.total),(performance.now()-started)/1000);};"
-        "xhr.onload=()=>{setBar(ldCopy.sending,100,(performance.now()-started)/1000);location.href=xhr.responseURL||'/?ok=1';};xhr.send(new FormData(event.target));});"
-        "document.querySelectorAll('a.file-link').forEach(link=>link.addEventListener('click',async(event)=>{"
-        "event.preventDefault();const started=performance.now();const response=await fetch(link.href,{headers:ldHeaders});"
+        "xhr.upload.onprogress=(event)=>{if(!event.lengthComputable)return;const now=performance.now();"
+        "const speed=(event.loaded-last)/Math.max(0.001,(now-stamp)/1000);last=event.loaded;stamp=now;"
+        "job.pct=Math.round(event.loaded*100/event.total);job.speed=speed;job.eta=speed?(event.total-event.loaded)/speed:0;"
+        "setBar(job.file.name,job.pct,job.eta);paintQueue();};"
+        "xhr.onload=()=>{if(xhr.status>=200&&xhr.status<400)resolve();else reject(new Error('upload'));};"
+        "xhr.onerror=()=>reject(new Error('upload'));xhr.onabort=()=>reject(new Error('abort'));xhr.send(body);});}"
+        "let sentAny=false;"
+        "async function pump(){if(pumping||holdQueue)return;const job=jobs.find((item)=>item.state==='wait');if(!job){"
+        "if(sentAny&&!jobs.length)location.reload();return;}pumping=true;job.state='send';paintQueue();"
+        "try{await uploadJob(job);sentAny=true;job.state='done';const index=jobs.indexOf(job);if(index>=0)jobs.splice(index,1);}"
+        "catch(error){if(job.state==='pause'){job.pct=null;}else if(job.state!=='stop'){job.state='wait';}}"
+        "pumping=false;job.xhr=null;paintQueue();if(!holdQueue)pump();}"
+        "function enqueue(file){jobs.push({file,state:'wait',pct:null,speed:0,eta:null,xhr:null});paintQueue();pump();}"
+        "input.addEventListener('change',()=>{[...input.files].forEach((file)=>{"
+        "if(file.type.startsWith('image/')){const img=document.createElement('img');img.className='preview';img.src=URL.createObjectURL(file);local.appendChild(img);}"
+        "enqueue(file);});input.value='';});"
+        "const crcTable=(()=>{const table=new Uint32Array(256);for(let n=0;n<256;n+=1){let c=n;for(let k=0;k<8;k+=1)c=c&1?0xedb88320^(c>>>1):c>>>1;table[n]=c>>>0;}return table;})();"
+        "function crc32(bytes){let c=0xffffffff;for(let i=0;i<bytes.length;i+=1)c=crcTable[(c^bytes[i])&255]^(c>>>8);return (c^0xffffffff)>>>0;}"
+        "async function zipStore(files){const enc=new TextEncoder();const locals=[];const central=[];let offset=0;"
+        "const top=((files[0].webkitRelativePath||files[0].name).split('/')[0]||'folder');"
+        "for(const file of files){const data=new Uint8Array(await file.arrayBuffer());"
+        "const raw=(file.webkitRelativePath||file.name).split('/').slice(1).join('/')||file.name;const name=enc.encode(raw);const crc=crc32(data);"
+        "const local=new DataView(new ArrayBuffer(30));local.setUint32(0,0x04034b50,true);local.setUint16(4,20,true);local.setUint16(6,0x0800,true);"
+        "local.setUint32(14,crc,true);local.setUint32(18,data.length,true);local.setUint32(22,data.length,true);local.setUint16(26,name.length,true);"
+        "locals.push(new Uint8Array(local.buffer),name,data);"
+        "const cen=new DataView(new ArrayBuffer(46));cen.setUint32(0,0x02014b50,true);cen.setUint16(4,20,true);cen.setUint16(6,20,true);cen.setUint16(8,0x0800,true);"
+        "cen.setUint32(16,crc,true);cen.setUint32(20,data.length,true);cen.setUint32(24,data.length,true);cen.setUint16(28,name.length,true);cen.setUint32(42,offset,true);"
+        "central.push(new Uint8Array(cen.buffer),name);offset+=30+name.length+data.length;}"
+        "const comment=enc.encode('localdrop-folder');let centralSize=0;central.forEach((part)=>{centralSize+=part.length;});"
+        "const end=new DataView(new ArrayBuffer(22));end.setUint32(0,0x06054b50,true);end.setUint16(8,files.length,true);end.setUint16(10,files.length,true);"
+        "end.setUint32(12,centralSize,true);end.setUint32(16,offset,true);end.setUint16(20,comment.length,true);"
+        "return new File([new Blob([...locals,...central,new Uint8Array(end.buffer),comment],{type:'application/zip'})],top+'.ldzip',{type:'application/zip'});}"
+        "const folderInput=document.getElementById('folder-files');"
+        "folderInput.addEventListener('change',async()=>{const files=[...folderInput.files];folderInput.value='';"
+        "if(!files.length)return;const packed=await zipStore(files);enqueue(packed);});"
+        "const ldMime={'.jpg':'image/jpeg','.jpeg':'image/jpeg','.jfif':'image/jpeg','.png':'image/png','.gif':'image/gif','.webp':'image/webp','.bmp':'image/bmp','.heic':'image/heic','.heif':'image/heif','.avif':'image/avif','.tif':'image/tiff','.tiff':'image/tiff','.mp4':'video/mp4','.m4v':'video/mp4','.mov':'video/quicktime','.webm':'video/webm','.3gp':'video/3gpp','.3g2':'video/3gpp2','.avi':'video/x-msvideo','.mkv':'video/x-matroska','.mpg':'video/mpeg','.mpeg':'video/mpeg','.mpe':'video/mpeg','.mts':'video/mp2t','.m2ts':'video/mp2t','.wmv':'video/x-ms-wmv','.ogv':'video/ogg','.flv':'video/x-flv'};"
+        "const ldExt=(name)=>{const dot=name.lastIndexOf('.');return dot<0?'':name.slice(dot).toLowerCase();};"
+        "async function fetchShared(href,name){const started=performance.now();const response=await fetch(href,{headers:ldHeaders});"
         "const total=Number(response.headers.get('Content-Length')||0);const reader=response.body.getReader();"
         "const chunks=[];let sent=0;while(true){const step=await reader.read();if(step.done)break;chunks.push(step.value);sent+=step.value.length;"
-        "setBar(link.textContent.trim(),total?Math.round(sent*100/total):0,(performance.now()-started)/1000);}"
-        "setBar(link.textContent.trim(),100,(performance.now()-started)/1000);"
-        "const url=URL.createObjectURL(new Blob(chunks));const a=document.createElement('a');a.href=url;a.download=link.textContent.trim();a.click();}));"
+        "setBar(name,total?Math.round(sent*100/total):0,(performance.now()-started)/1000);}"
+        "setBar(name,100,(performance.now()-started)/1000);return new Blob(chunks);}"
+        "async function saveDirect(button){"
+        "const name=button.dataset.name;button.disabled=true;let blob=null;"
+        "try{blob=await fetchShared(button.dataset.href,name);"
+        "const file=new File([blob],name,{type:ldMime[ldExt(name)]||blob.type||'application/octet-stream'});"
+        "if(navigator.canShare&&navigator.canShare({files:[file]})){"
+        "try{await navigator.share({files:[file],title:name});button.disabled=false;return;}catch(error){"
+        "if(error&&error.name==='AbortError'){button.disabled=false;return;}}}"
+        "}catch(error){}"
+        "if(blob){const url=URL.createObjectURL(new Blob([blob],{type:blob.type||'application/octet-stream'}));"
+        "const a=document.createElement('a');a.href=url;a.download=name;a.click();}"
+        "button.disabled=false;}"
+        "document.querySelectorAll('button.save-share').forEach(button=>button.onclick=()=>saveDirect(button));"
+        "document.querySelectorAll('a.file-link').forEach(link=>link.addEventListener('click',async(event)=>{"
+        "if(link.dataset.bundle){return;}event.preventDefault();const name=link.dataset.name||link.textContent.trim();let blob=null;"
+        "try{blob=await fetchShared(link.href,name);}catch(error){}"
+        "if(blob){const url=URL.createObjectURL(new Blob([blob]));const a=document.createElement('a');a.href=url;a.download=name;a.click();}}"
+        "));"
         "const clipNote=document.getElementById('clip-note');"
         "const clipText=document.getElementById('clip-text');"
         "const clipList=document.getElementById('clip-list');"
@@ -1689,7 +2073,8 @@ def _home_page(
         "button.style.marginTop='8px';button.style.width='100%';button.onclick=()=>navigator.clipboard.writeText(item.text);row.appendChild(button);}"
         "clipList.appendChild(row);});"
         "if(data.refresh && !clipText.value) location.reload();}"
-        "async function pullClips(){const response=await fetch('/clips',{headers:ldHeaders});if(response.ok) paintClips(await response.json());}"
+        "async function pullClips(){const response=await fetch('/clips',{headers:ldHeaders});"
+        "if(response.status===401){location.replace('/');return;}if(response.ok) paintClips(await response.json());}"
         "const historyClear=document.getElementById('history-clear');"
         "if(historyClear)historyClear.onclick=async()=>{const label=historyClear.querySelector('span');"
         "historyClear.disabled=true;if(label)label.textContent=label.dataset.done||label.textContent;"
@@ -1698,13 +2083,13 @@ def _home_page(
         "clipSend.onclick=async()=>{const text=clipText.value.trim();if(!text)return;"
         "const response=await fetch('/clip',{method:'POST',headers:{...ldHeaders,'Content-Type':'application/x-www-form-urlencoded'},body:'text='+encodeURIComponent(text)});"
         "if(response.ok){clipText.value='';pullClips();}};"
-        "pullClips();setInterval(pullClips,1000);"
+        "pullClips();setInterval(()=>{if(!document.hidden)pullClips();},1000);"
         "</script>"
     )
-    return _page("".join(parts), lang, csrf)
+    return _page("".join(parts), lang, csrf, look)
 
 
-def _gallery_page(file_id: str, name: str, lang: str = "en", csrf: str = "") -> str:
+def _gallery_page(file_id: str, name: str, lang: str = "en", csrf: str = "", look: str = "nebula") -> str:
     kind, mime = _media_kind(name)
     if kind == "image":
         media = f"<img class=\"preview\" src=\"/raw/{file_id}\" alt=\"{_esc(name)}\" style=\"max-height:none\">"
@@ -1715,9 +2100,11 @@ def _gallery_page(file_id: str, name: str, lang: str = "en", csrf: str = "") -> 
     return _page(
         f"<section class=\"glass\"><h2>{_esc(name)}</h2>{media}"
         f"<p class=\"subtitle\">{_esc(hint)}</p>"
-        f"<a class=\"primary\" href=\"/\">{_icon('cartoon-close-cross.svg')}{_esc(tr(lang, 'back'))}</a></section>",
+        f"<a class=\"primary\" href=\"/\">{_icon('cartoon-close-cross.svg')}{_esc(tr(lang, 'back'))}</a></section>"
+        "<script>setInterval(()=>fetch('/pulse'),2000)</script>",
         lang,
         csrf,
+        look,
     )
 
 
@@ -1726,17 +2113,34 @@ def _media_kind(name: str) -> tuple[str, str]:
     images = {
         ".jpg": "image/jpeg",
         ".jpeg": "image/jpeg",
+        ".jfif": "image/jpeg",
         ".png": "image/png",
         ".gif": "image/gif",
         ".webp": "image/webp",
         ".bmp": "image/bmp",
         ".heic": "image/heic",
         ".heif": "image/heif",
+        ".avif": "image/avif",
+        ".tif": "image/tiff",
+        ".tiff": "image/tiff",
     }
     videos = {
         ".mp4": "video/mp4",
-        ".mov": "video/quicktime",
         ".m4v": "video/mp4",
+        ".mov": "video/quicktime",
+        ".webm": "video/webm",
+        ".3gp": "video/3gpp",
+        ".3g2": "video/3gpp2",
+        ".avi": "video/x-msvideo",
+        ".mkv": "video/x-matroska",
+        ".mpg": "video/mpeg",
+        ".mpeg": "video/mpeg",
+        ".mpe": "video/mpeg",
+        ".mts": "video/mp2t",
+        ".m2ts": "video/mp2t",
+        ".wmv": "video/x-ms-wmv",
+        ".ogv": "video/ogg",
+        ".flv": "video/x-flv",
     }
     if suffix in images:
         return "image", images[suffix]
@@ -1745,5 +2149,24 @@ def _media_kind(name: str) -> tuple[str, str]:
     return "file", "application/octet-stream"
 
 
-def _message_page(message: str, lang: str = "en", csrf: str = "") -> str:
-    return _page(f"<p>{_esc(message)}</p>", lang, csrf)
+def _bundle_page(file_id: str, path: Path, lang: str, csrf: str, look: str) -> str:
+    names = bundle_members(path)
+    rows = []
+    for index, name in enumerate(names):
+        rows.append(
+            f"<a class=\"file-link secondary\" href=\"/bundle/{file_id}/{index}\" data-name=\"{_esc(Path(name).name)}\">"
+            f"{_icon('document.svg')}{_esc(name)}</a>"
+        )
+    body = "".join(rows) or f"<p class=\"empty\">{_esc(tr(lang, 'no_share'))}</p>"
+    title = path.name[:-6] if path.name.lower().endswith(".ldzip") else path.stem
+    return _page(
+        f"<section class=\"glass\"><h2>{_esc(title)}</h2><div class=\"list\">{body}</div>"
+        f"<a class=\"ghost\" href=\"/\">{_esc(tr(lang, 'back'))}</a></section>",
+        lang,
+        csrf,
+        look,
+    )
+
+
+def _message_page(message: str, lang: str = "en", csrf: str = "", look: str = "nebula") -> str:
+    return _page(f"<p>{_esc(message)}</p>", lang, csrf, look)

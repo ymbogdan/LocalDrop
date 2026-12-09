@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LocalDrop</title>
+  <link rel="stylesheet" href="glass.css">
+</head>
+<body class="desktop dark setup">
+  <div class="shell">
+    <div class="chrome">
+      <div class="chrome-drag pywebview-drag-region"></div>
+      <div class="winbox">
+        <button class="win-btn" id="win-min" type="button" aria-label="Minimize"><span class="win-min" aria-hidden="true"></span></button>
+        <button class="win-btn" id="win-zoom" type="button" aria-label="Maximize"><span class="win-max" aria-hidden="true"></span></button>
+        <button class="win-btn win-close" id="win-close" type="button" aria-label="Close"><span class="win-x" aria-hidden="true"></span></button>
+      </div>
+    </div>
+    <header class="head">
+      <h1>LocalDrop</h1>
+      <button class="squish lang-squish" id="lang-switch" type="button" role="switch" aria-checked="false" aria-label="Language">
+        <span class="squish-knob" aria-hidden="true"></span>
+        <span class="lang-lab en">EN</span>
+        <span class="lang-lab it">IT</span>
+      </button>
+    </header>
+    <section class="glass">
+      <h2 id="lead">Install</h2>
+      <p class="hint" id="blurb"></p>
+      <label for="folder"><span id="folder-label">Folder</span>
+        <input id="folder" class="field" spellcheck="false" autocomplete="off">
+      </label>
+      <button class="ghost" id="browse" type="button" style="width:100%;margin-top:8px">Choose folder</button>
+      <label class="checkline"><input id="desktop" type="checkbox" checked> <span id="desktop-label">Desktop shortcut</span></label>
+      <label class="checkline"><input id="menu" type="checkbox" checked> <span id="menu-label">Start menu shortcut</span></label>
+      <p class="hint install-error" id="error" role="alert"></p>
+      <button class="primary" id="go" type="button" style="margin-top:8px">Install</button>
+    </section>
+  </div>
+  <script src="glass-surface.js"></script>
+  <script>
+    const STR = {
+      en: {
+        lead_install: "Install",
+        lead_update: "Update",
+        blurb_install: "Choose where LocalDrop lives. Next time you open a new LocalDrop.exe, it installs that version here.",
+        blurb_update: "The folder is the one already used. Press Update, or change it if you want.",
+        folder: "Folder",
+        browse: "Choose folder",
+        desktop: "Desktop shortcut",
+        menu: "Start menu shortcut",
+        go_install: "Install",
+        go_update: "Reinstall",
+        version: "Version {version}"
+      },
+      it: {
+        lead_install: "Installa",
+        lead_update: "Aggiorna",
+        blurb_install: "Scegli dove sta LocalDrop. La prossima volta che apri un nuovo LocalDrop.exe, installa quella versione qui.",
+        blurb_update: "La cartella è quella già usata. Premi Aggiorna, oppure cambiala se vuoi.",
+        folder: "Cartella",
+        browse: "Scegli cartella",
+        desktop: "Collegamento sul desktop",
+        menu: "Collegamento nel menu Start",
+        go_install: "Installa",
+        go_update: "Reinstalla",
+        version: "Versione {version}"
+      }
+    };
+    let lang = "en";
+    let update = false;
+    let version = "";
+    function t(key) {
+      let text = (STR[lang] && STR[lang][key]) || STR.en[key] || key;
+      return text.replaceAll("{version}", version);
+    }
+    function paint() {
+      document.documentElement.lang = lang;
+      document.getElementById("lang-switch").setAttribute("aria-checked", lang === "it" ? "true" : "false");
+      document.getElementById("lead").textContent = t(update ? "lead_update" : "lead_install");
+      const blurb = t(update ? "blurb_update" : "blurb_install");
+      document.getElementById("blurb").textContent = version ? blurb + " " + t("version") + "." : blurb;
+      document.getElementById("folder-label").textContent = t("folder");
+      document.getElementById("browse").textContent = t("browse");
+      document.getElementById("desktop-label").textContent = t("desktop");
+      document.getElementById("menu-label").textContent = t("menu");
+      document.getElementById("go").textContent = t(update ? "go_update" : "go_install");
+    }
+    function nudge() {
+      const box = document.getElementById("lang-switch");
+      box.classList.add("moving");
+      clearTimeout(box._timer);
+      box._timer = setTimeout(() => box.classList.remove("moving"), 320);
+    }
+    window.localdrop = {
+      boot(data) {
+        update = !!data.update;
+        version = data.version || "";
+        lang = data.language === "it" ? "it" : "en";
+        if (data.folder) document.getElementById("folder").value = data.folder;
+        paint();
+      }
+    };
+    let zoomed = false;
+    document.getElementById("win-min").onclick = () => { if (window.pywebview) pywebview.api.window_minimize(); };
+    document.getElementById("win-zoom").onclick = async () => {
+      if (!window.pywebview) return;
+      zoomed = !!(await pywebview.api.window_zoom());
+      document.getElementById("win-zoom").classList.toggle("on", zoomed);
+      document.body.classList.toggle("zoomed", zoomed);
+      document.getElementById("win-zoom").setAttribute("aria-label", zoomed ? (lang === "it" ? "Ripristina" : "Restore") : (lang === "it" ? "Ingrandisci" : "Maximize"));
+    };
+    document.getElementById("win-close").onclick = () => { if (window.pywebview) pywebview.api.window_close(); };
+    document.getElementById("lang-switch").onclick = () => {
+      lang = lang === "it" ? "en" : "it";
+      nudge();
+      paint();
+    };
+    document.getElementById("browse").onclick = async () => {
+      const folder = await pywebview.api.pick_folder();
+      if (folder) document.getElementById("folder").value = folder;
+    };
+    window.addEventListener("pywebviewready", async () => {
+      const data = await pywebview.api.boot();
+      window.localdrop.boot(data);
+    });
+    document.getElementById("go").onclick = async () => {
+      const button = document.getElementById("go");
+      const note = document.getElementById("error");
+      button.disabled = true;
+      note.textContent = "";
+      const error = await pywebview.api.install(
+        document.getElementById("folder").value,
+        document.getElementById("desktop").checked,
+        document.getElementById("menu").checked
+      );
+      if (error) {
+        note.textContent = error;
+        button.disabled = false;
+      }
+    };
+    const preset = new URLSearchParams(location.hash.replace(/^#/, "")).get("folder") || "";
+    if (preset) document.getElementById("folder").value = preset;
+    paint();
+  </script>
+</body>
+</html>

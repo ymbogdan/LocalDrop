@@ -31,6 +31,10 @@ class AnnouncementCodecTests(unittest.TestCase):
         self.assertEqual(announcement.device_name, "LAPTOP")
         self.assertEqual(announcement.port, 47822)
         self.assertEqual(announcement.protocol_version, PROTOCOL_VERSION)
+        coded = encode_announcement(device_id, "LAPTOP", 47822, "12345678")
+        parsed = decode_announcement(coded)
+        assert parsed is not None
+        self.assertEqual(parsed.code, "12345678")
 
     def test_ignores_malformed_packets(self) -> None:
         self.assertIsNone(decode_announcement(b"\xff"))

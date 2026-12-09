@@ -58,6 +58,7 @@ class TransferService:
         self._active = 0
         self._by_peer: dict[str, int] = {}
         self._cancel: dict[str, asyncio.Event] = {}
+        self._pause: dict[str, bool] = {}
 
     def _acquire(self, peer: str) -> bool:
         if self._active >= self.limits.max_concurrent_transfers:
@@ -80,6 +81,14 @@ class TransferService:
         event = self._cancel.get(transfer_id)
         if event is not None:
             event.set()
+
+    def pause(self, transfer_id: str, paused: bool) -> None:
+        self._pause[transfer_id] = paused
+
+    async def _hold(self, transfer_id: str) -> bool:
+        while self._pause.get(transfer_id) and not self._cancel[transfer_id].is_set():
+            await asyncio.sleep(0.15)
+        return self._cancel[transfer_id].is_set()
 
     async def send_files(self, session: SecureSession, paths: list[Path]) -> list[str]:
         results = await asyncio.gather(*(self.send_file(session, path) if path.is_file() else _dir_rejected() for path in paths))
@@ -122,7 +131,7 @@ class TransferService:
                     if time.monotonic() >= deadline:
                         await _write_message(session, make_transfer_cancel(transfer_id, CancelReason.TIMEOUT))
                         return "FAILED"
-                    if self._cancel[transfer_id].is_set():
+                    if await self._hold(transfer_id):
                         await _write_message(session, make_transfer_cancel(transfer_id, CancelReason.USER_CANCELLED))
                         await self._wait_result(queue)
                         return "CANCELLED"
@@ -165,6 +174,7 @@ class TransferService:
         finally:
             self._release(session.device_id)
             self._cancel.pop(transfer_id, None)
+            self._pause.pop(transfer_id, None)
             session.queues.pop(transfer_id, None)
 
     async def _wait_result(self, queue: asyncio.Queue) -> None:
@@ -213,7 +223,7 @@ class TransferService:
                     if time.monotonic() >= deadline:
                         await _write_message(session, make_transfer_cancel(transfer_id, CancelReason.TIMEOUT))
                         return "FAILED"
-                    if self._cancel[transfer_id].is_set():
+                    if await self._hold(transfer_id):
                         await _write_message(session, make_transfer_cancel(transfer_id, CancelReason.USER_CANCELLED))
                         return "CANCELLED"
                     remaining = deadline - time.monotonic()
@@ -256,6 +266,7 @@ class TransferService:
             if held:
                 self._release(session.device_id)
             self._cancel.pop(transfer_id, None)
+            self._pause.pop(transfer_id, None)
             if partial is not None and partial.exists():
                 partial.unlink(missing_ok=True)
 

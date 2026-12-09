@@ -62,6 +62,22 @@ class PhonePageTests(unittest.TestCase):
         self.assertIn("Secure", cookie)
         return cookie.split(";", 1)[0]
 
+    def test_open_page_counts_as_connected(self) -> None:
+        self.assertFalse(self.bridge.phone_online())
+        cookie = self._cookie()
+        self.conn.request("GET", "/pulse", headers={"Cookie": cookie})
+        response = self.conn.getresponse()
+        response.read()
+        self.assertEqual(response.status, 204)
+        self.assertTrue(self.bridge.phone_online())
+        self.bridge._phone_seen = time.monotonic() - 30
+        self.assertFalse(self.bridge.phone_online())
+        self.conn.request("GET", "/pulse")
+        missing = self.conn.getresponse()
+        missing.read()
+        self.assertEqual(missing.status, 401)
+        self.assertFalse(self.bridge.phone_online())
+
     def test_qr_token_survives_the_certificate_prompt(self) -> None:
         token = self.bridge.fresh_ticket()
         self.conn.request("GET", f"/?t={token}")
@@ -404,6 +420,63 @@ class LanAccessTests(unittest.TestCase):
         self.assertFalse(adapter_allowed(131, "WireGuard Tunnel", 1))
         self.assertFalse(adapter_allowed(6, "vEthernet (WSL)", 1))
         self.assertFalse(adapter_allowed(6, "Ethernet", 2))
+
+
+class PhoneThemeTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.directory = tempfile.TemporaryDirectory()
+        self.bridge = PhoneBridge(Path(self.directory.name), max_file_bytes=1024)
+        self.bridge.start(0)
+        context = ssl._create_unverified_context()
+        self.conn = http.client.HTTPSConnection("127.0.0.1", self.bridge.port, timeout=5, context=context)
+
+    def tearDown(self) -> None:
+        self.conn.close()
+        self.bridge.stop()
+        self.directory.cleanup()
+
+    def test_phone_follows_the_computer_theme(self) -> None:
+        self.conn.request("GET", "/")
+        page = self.conn.getresponse()
+        body = page.read()
+        self.assertEqual(page.status, 200)
+        self.assertNotIn(b'id="theme"', body)
+        self.assertIn(b"theme-nebula", body)
+        self.conn.request("GET", "/look")
+        look = self.conn.getresponse()
+        self.assertIn(b"nebula", look.read())
+        self.conn.request("GET", "/themes/nebula.png")
+        theme = self.conn.getresponse()
+        self.assertEqual(theme.status, 200)
+        theme.read()
+        self.bridge.appearance = "violet"
+        self.conn.request("GET", "/look")
+        changed = self.conn.getresponse()
+        self.assertIn(b"purple-rain", changed.read())
+
+    def test_each_phone_is_its_own_row(self) -> None:
+        self.bridge.note_phone("192.168.1.8", "Mozilla/5.0 (iPhone)", "foto.jpg")
+        self.bridge.note_phone("192.168.1.9", "Mozilla/5.0 (Linux; Android 14)")
+        rows = self.bridge.phone_rows()
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(sorted(row["name"] for row in rows), ["Android", "iPhone"])
+        self.assertTrue(all("·" not in row["name"] for row in rows))
+        self.assertEqual(sorted(row["sending"] for row in rows), ["", "foto.jpg"])
+        self.assertTrue(all(row["online"] for row in rows))
+        iphone = next(row for row in rows if row["name"] == "iPhone")
+        self.bridge.drop_phone(iphone["id"])
+        self.assertTrue(self.bridge.phone_kicked(iphone["id"]))
+        self.assertEqual([row["name"] for row in self.bridge.phone_rows()], ["Android"])
+        folder = Path(self.directory.name)
+        first = folder / "uno.txt"
+        second = folder / "due.txt"
+        first.write_text("a", encoding="utf-8")
+        second.write_text("b", encoding="utf-8")
+        android = self.bridge.phone_rows()[0]["id"]
+        self.bridge.share([first], [android])
+        self.bridge.share([second])
+        self.assertEqual([name for _id, name in self.bridge.snapshot(android)[0]], ["uno.txt", "due.txt"])
+        self.assertEqual([name for _id, name in self.bridge.snapshot("10.0.0.9")[0]], ["due.txt"])
 
 
 class SafeNameTests(unittest.TestCase):

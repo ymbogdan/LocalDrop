@@ -34,6 +34,7 @@ class Peer:
     device_name: str
     address: str
     port: int
+    code: str = ""
 
 
 @dataclass(frozen=True)
@@ -42,6 +43,7 @@ class Announcement:
     device_name: str
     port: int
     protocol_version: int
+    code: str = ""
 
 
 @dataclass
@@ -51,9 +53,10 @@ class _PeerRecord:
     address: str
     port: int
     last_seen: float
+    code: str = ""
 
     def snapshot(self) -> Peer:
-        return Peer(self.device_id, self.device_name, self.address, self.port)
+        return Peer(self.device_id, self.device_name, self.address, self.port, self.code)
 
 
 class _DiscoveryProtocol(asyncio.DatagramProtocol):
@@ -90,6 +93,7 @@ class DiscoveryService:
         self._dynamic_targets = announce_targets is None
         self._bind_host = bind_host
         self._bound_port = discovery_port
+        self.code = ""
         self._transport: asyncio.DatagramTransport | None = None
         self._tasks: list[asyncio.Task[None]] = []
         self._peers: dict[str, _PeerRecord] = {}
@@ -169,6 +173,7 @@ class DiscoveryService:
                     address=source_ip,
                     port=announcement.port,
                     last_seen=now,
+                    code=announcement.code,
                 )
                 self._peers[announcement.device_id] = record
                 event = ("appeared", record.snapshot())
@@ -177,10 +182,12 @@ class DiscoveryService:
                     current.device_name != announcement.device_name
                     or current.address != source_ip
                     or current.port != announcement.port
+                    or current.code != announcement.code
                 )
                 current.device_name = announcement.device_name
                 current.address = source_ip
                 current.port = announcement.port
+                current.code = announcement.code
                 current.last_seen = now
                 if changed:
                     event = ("updated", current.snapshot())
@@ -228,6 +235,7 @@ class DiscoveryService:
             device_id=self.device_id,
             device_name=self.device_name,
             tcp_port=self.tcp_port,
+            code=self.code,
         )
         for host, port in targets:
             try:
@@ -243,7 +251,7 @@ class DiscoveryService:
                 log.exception("Discovery listener failed")
 
 
-def encode_announcement(device_id: str, device_name: str, tcp_port: int) -> bytes:
+def encode_announcement(device_id: str, device_name: str, tcp_port: int, code: str = "") -> bytes:
     payload = {
         "type": DISCOVERY_TYPE,
         "device_id": device_id,
@@ -251,6 +259,8 @@ def encode_announcement(device_id: str, device_name: str, tcp_port: int) -> byte
         "port": tcp_port,
         "protocol_version": PROTOCOL_VERSION,
     }
+    if code.isdigit() and len(code) == 8:
+        payload["code"] = code
     return json.dumps(payload, separators=(",", ":")).encode("utf-8")
 
 
@@ -283,11 +293,14 @@ def decode_announcement(data: bytes) -> Announcement | None:
         return None
     if not _valid_port(port) or not _valid_version(version):
         return None
+    raw_code = raw.get("code")
+    code = raw_code if isinstance(raw_code, str) and raw_code.isdigit() and len(raw_code) == 8 else ""
     return Announcement(
         device_id=parsed_id,
         device_name=parsed_name,
         port=port,
         protocol_version=version,
+        code=code,
     )
 
 
