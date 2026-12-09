@@ -53,6 +53,15 @@ def _device_kind(agent: str) -> str:
     return "Phone"
 
 
+def _handset(agent: str) -> bool:
+    text = agent.lower()
+    return any(token in text for token in ("iphone", "ipad", "android", "mobile"))
+
+
+def _peer_client(agent: str) -> bool:
+    return "localdrop-peer" in agent.lower()
+
+
 def _file_card(file_id: str, path: Path, name: str) -> dict[str, object]:
     kind, _mime = _media_kind(name)
     return {
@@ -112,6 +121,7 @@ class PhoneBridge:
         self._ticket = ""
         self._ticket_until = 0.0
         self._ticket_hits = 0
+        self._ticket_adopted = False
         self._tickets: dict[str, float] = {}
         self._ip_fail: dict[str, int] = {}
         self._ip_lock: dict[str, float] = {}
@@ -138,6 +148,7 @@ class PhoneBridge:
         self.language = "en"
         self.appearance = "nebula"
         self._phones: dict[str, dict[str, object]] = {}
+        self._computers: dict[str, dict[str, object]] = {}
         self._kicked: set[str] = set()
         self._targets: dict[str, set[str]] = {}
         self._paused: set[str] = set()
@@ -232,6 +243,8 @@ class PhoneBridge:
         return [f"https://{host}:{self.port}" for host in hosts]
 
     def note_phone(self, ip: str = "", agent: str = "", sending: str = "") -> None:
+        if _peer_client(agent):
+            return
         now = time.monotonic()
         if not ip:
             self._phone_seen = now
@@ -239,8 +252,8 @@ class PhoneBridge:
         with self._lock:
             if ip in self._kicked:
                 return
-            self._phone_seen = now
             row = self._phones.get(ip)
+            self._phone_seen = now
             fresh = row is None
             if fresh:
                 row = {"seen": now, "name": self._fresh_name_locked(_device_kind(agent)), "sending": ""}
@@ -248,6 +261,25 @@ class PhoneBridge:
             row["seen"] = now
             if sending:
                 row["sending"] = sending
+        if fresh and _handset(agent):
+            self.rotate_link()
+
+    def note_computer(self, ip: str, name: str = "") -> None:
+        if not ip:
+            return
+        label = " ".join(unquote(name).replace("\x00", "").split()).strip()[:64] or "PC"
+        now = time.monotonic()
+        with self._lock:
+            if ip in self._kicked:
+                return
+            row = self._computers.get(ip)
+            fresh = row is None
+            if fresh:
+                row = {"seen": now, "name": label, "sending": ""}
+                self._computers[ip] = row
+            row["seen"] = now
+            row["name"] = label
+            self._phone_seen = now
         if fresh:
             self.rotate_link()
 
@@ -255,7 +287,8 @@ class PhoneBridge:
         now = time.monotonic()
         with self._lock:
             rows = []
-            for ip, row in self._phones.items():
+            seen_ips = set(self._computers)
+            for ip, row in self._computers.items():
                 seen = float(row["seen"])
                 if now - seen > 12:
                     continue
@@ -264,6 +297,20 @@ class PhoneBridge:
                     "name": str(row["name"]),
                     "sending": str(row.get("sending") or ""),
                     "online": now - seen <= 5,
+                    "kind": "pc",
+                })
+            for ip, row in self._phones.items():
+                if ip in seen_ips:
+                    continue
+                seen = float(row["seen"])
+                if now - seen > 12:
+                    continue
+                rows.append({
+                    "id": ip,
+                    "name": str(row["name"]),
+                    "sending": str(row.get("sending") or ""),
+                    "online": now - seen <= 5,
+                    "kind": "phone",
                 })
         rows.sort(key=lambda item: str(item["name"]))
         return rows
@@ -290,6 +337,7 @@ class PhoneBridge:
     def drop_phone(self, ip: str) -> None:
         with self._lock:
             self._phones.pop(ip, None)
+            self._computers.pop(ip, None)
             if ip:
                 self._kicked.add(ip)
             now = time.monotonic()
@@ -333,8 +381,12 @@ class PhoneBridge:
         return "go"
 
     def phone_online(self, grace: float = 5.0) -> bool:
-        seen = self._phone_seen
-        return seen > 0.0 and time.monotonic() - seen <= grace
+        now = time.monotonic()
+        if self._phone_seen > 0.0 and now - self._phone_seen <= grace:
+            return True
+        with self._lock:
+            rows = list(self._phones.values()) + list(self._computers.values())
+        return any(now - float(row["seen"]) <= grace for row in rows)
 
     def fresh_ticket(self) -> str:
         now = time.monotonic()
@@ -363,6 +415,9 @@ class PhoneBridge:
 
     def adopt_session(self) -> None:
         with self._lock:
+            if self._ticket_adopted:
+                return
+            self._ticket_adopted = True
             self._drop_ticket_locked(self._ticket)
 
     def _drop_ticket_locked(self, token: str) -> None:
@@ -403,6 +458,16 @@ class PhoneBridge:
                     self._targets[file_id] = set(chosen)
         self._emit("phone-shares", self.share_entries())
         self._emit("phone-sent", self.pc_sent_entries())
+
+    def drop_shares(self, file_ids: list[str]) -> None:
+        with self._lock:
+            for file_id in file_ids:
+                if not _ID.match(file_id):
+                    continue
+                self._shares.pop(file_id, None)
+                self._targets.pop(file_id, None)
+                self._born.pop(f"share:{file_id}", None)
+        self._emit("phone-shares", self.share_entries())
 
     def clear_shares(self) -> None:
         with self._lock:
@@ -604,9 +669,12 @@ class PhoneBridge:
         self._emit("phone-log", tr(self.language, "pin_regenerated"))
 
     def rotate_link(self) -> None:
-        self.regenerate_pin()
         with self._lock:
+            self.pin = _fresh_pin()
+            self._pin_born = time.monotonic()
+            self._ticket_adopted = False
             self._drop_ticket_locked(self._ticket)
+        self._emit("phone-log", tr(self.language, "pin_regenerated"))
 
     def _expire_pin_locked(self, now: float) -> None:
         if now - self._pin_born < _PIN_TTL:
@@ -693,8 +761,8 @@ class PhoneBridge:
         if file_ids and not saved:
             self._emit("phone-log", tr(self.language, "save_failed"))
 
-    def report_progress(self, name: str, sent: int, total: int, started: float | None = None, way: str = "out", ip: str = "") -> None:
-        self.note_phone(ip)
+    def report_progress(self, name: str, sent: int, total: int, started: float | None = None, way: str = "out", ip: str = "", agent: str = "") -> None:
+        self.note_phone(ip, agent)
         finished = total > 0 and sent >= total
         self.mark_sending(ip, name, finished)
         now = time.monotonic()
@@ -1025,11 +1093,12 @@ class _Handler(BaseHTTPRequestHandler):
             if not self._authorized():
                 self._json(401, {"ok": False})
                 return
-            shares, _received = bridge.snapshot()
+            shares, _received = bridge.snapshot(self.client_address[0])
             self._json(200, {
                 "ok": True,
                 "name": str(getattr(bridge, "device_name", "")),
                 "csrf": bridge.form_token,
+                "look": _appearance(bridge.appearance),
                 "shares": [{"id": file_id, "name": name} for file_id, name in shares],
             })
             return
@@ -1045,7 +1114,8 @@ class _Handler(BaseHTTPRequestHandler):
             if not self._authorized():
                 self._json(401, {"ok": False})
                 return
-            self._json(200, bridge.clip_snapshot(consume_refresh=True))
+            peek = _peer_client(self.headers.get("User-Agent", ""))
+            self._json(200, bridge.clip_snapshot(consume_refresh=not peek))
             return
         if path == "/jsqr.js":
             script = _jsqr_bytes()
@@ -1188,7 +1258,8 @@ class _Handler(BaseHTTPRequestHandler):
                 name, sep, value = part.partition("=")
                 if sep and name == "text":
                     text = unquote(value.replace("+", " "))
-            if bridge.push_clip(text, "phone"):
+            way = "phone"
+            if bridge.push_clip(text, way):
                 self._json(200, {"ok": True})
                 return
             self._json(403, {"ok": False})
@@ -1219,6 +1290,27 @@ class _Handler(BaseHTTPRequestHandler):
                 self._finish_headers()
                 return
             self._html(404, self._msg("not_found"))
+            return
+        if path == "/bye":
+            if self._authorized():
+                bridge.drop_phone(self.client_address[0])
+            self.send_response(204)
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            return
+        if path == "/dismiss":
+            if not self._authorized() or not self._csrf_header(bridge):
+                self._json(401, {"ok": False})
+                return
+            length = self._length(8192)
+            raw = self.rfile.read(length).decode("utf-8", "replace") if length else ""
+            ids = []
+            for part in raw.split("&"):
+                name, sep, value = part.partition("=")
+                if sep and name == "id":
+                    ids.append(unquote(value.replace("+", " ")))
+            bridge.drop_shares(ids)
+            self._json(200, {"ok": True})
             return
         if path != "/upload":
             self._html(404, self._msg("page_missing"))
@@ -1286,8 +1378,12 @@ class _Handler(BaseHTTPRequestHandler):
             return False
         if bridge.phone_kicked(self.client_address[0]):
             return False
-        bridge.note_phone(self.client_address[0], self.headers.get("User-Agent", ""))
-        bridge.adopt_session()
+        agent = self.headers.get("User-Agent", "")
+        if _peer_client(agent):
+            bridge.note_computer(self.client_address[0], self.headers.get("X-LocalDrop-Name", ""))
+        else:
+            bridge.note_phone(self.client_address[0], agent)
+            bridge.adopt_session()
         return True
 
     def _csrf_header(self, bridge: PhoneBridge) -> bool:
@@ -1444,7 +1540,7 @@ def _save_upload(handler: _Handler, bridge: PhoneBridge) -> tuple[int, str, floa
                     time.sleep(0.15)
                 handle.write(chunk)
                 sent += len(chunk)
-                bridge.report_progress(filename, sent, length, file_started, "in", remote)
+                bridge.report_progress(filename, sent, length, file_started, "in", remote, handler.headers.get("User-Agent", ""))
 
             with partial.open("wb") as handle:
                 state = reader.stream_until(b"\r\n--" + boundary, bridge.max_file_bytes, write)

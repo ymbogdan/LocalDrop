@@ -71,6 +71,8 @@ class PhonePageTests(unittest.TestCase):
         self.assertEqual(response.status, 204)
         self.assertTrue(self.bridge.phone_online())
         self.bridge._phone_seen = time.monotonic() - 30
+        for row in self.bridge._phones.values():
+            row["seen"] = time.monotonic() - 30
         self.assertFalse(self.bridge.phone_online())
         self.conn.request("GET", "/pulse")
         missing = self.conn.getresponse()
@@ -531,6 +533,30 @@ class PinLockTests(unittest.TestCase):
         self.assertNotIn("12345678", text)
         self.assertIn("pin=***", text)
         self.assertIn("t=***", text)
+
+
+class PinRotationTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.directory = tempfile.TemporaryDirectory()
+        self.bridge = PhoneBridge(Path(self.directory.name), max_file_bytes=1024)
+        self.addCleanup(self.bridge.stop)
+        self.addCleanup(self.directory.cleanup)
+
+    def test_a_computer_does_not_change_the_code(self) -> None:
+        pin = self.bridge.pin
+        token = self.bridge.token
+        self.bridge.note_phone("127.0.0.1", "LocalDrop-Peer")
+        self.assertEqual(self.bridge.pin, pin)
+        self.assertEqual(self.bridge.token, token)
+        self.assertEqual(self.bridge.phone_rows(), [])
+
+    def test_a_phone_gets_a_new_code_without_dropping_the_session(self) -> None:
+        pin = self.bridge.pin
+        token = self.bridge.token
+        self.bridge.note_phone("192.0.2.40", "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)")
+        self.assertNotEqual(self.bridge.pin, pin)
+        self.assertEqual(self.bridge.token, token)
+        self.assertEqual([row["name"] for row in self.bridge.phone_rows()], ["iPhone"])
 
 
 class LanguageStoreTests(unittest.TestCase):

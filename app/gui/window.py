@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import queue
 import threading
 import time
@@ -31,6 +32,8 @@ class DesktopApi:
         self.commands = commands
         self._result: dict[str, bool] | None = None
         self._done: threading.Event | None = None
+        self._connect_lock = threading.Lock()
+        self._connect_busy = False
 
     def choose_files(self, phones=None) -> list:
         picked = choose_items()
@@ -116,7 +119,18 @@ class DesktopApi:
         self.commands.put(("forget", device_id))
 
     def connect_pc(self, code: str) -> None:
-        self.commands.put(("connect-pc", code))
+        digits = "".join(ch for ch in str(code or "") if ch.isdigit())
+        if len(digits) != 8:
+            return
+        with self._connect_lock:
+            if self._connect_busy:
+                return
+            self._connect_busy = True
+        self.commands.put(("connect-pc", digits))
+
+    def _connect_finished(self) -> None:
+        with self._connect_lock:
+            self._connect_busy = False
 
     def disconnect_pc(self) -> None:
         self.commands.put(("disconnect-pc",))
@@ -124,6 +138,10 @@ class DesktopApi:
     def pull_peer(self, file_ids: list[str], folder: str) -> None:
         if file_ids:
             self.commands.put(("pull-peer", list(file_ids), folder or ""))
+
+    def dismiss_peer(self, file_ids: list[str]) -> None:
+        if file_ids:
+            self.commands.put(("dismiss-peer", list(file_ids)))
 
     def window_minimize(self) -> None:
         webview.windows[0].minimize()
@@ -190,7 +208,7 @@ class MainWindow:
         files = (event.get("dataTransfer") or {}).get("files") or []
         paths = [str(file["pywebviewFullPath"]) for file in files if file.get("pywebviewFullPath")]
         if paths:
-            self.commands.put(("share", paths))
+            self._push(f"window.localdrop.stage({json.dumps(paths)})")
 
     def _push(self, script: str) -> None:
         window = self.window
@@ -280,6 +298,7 @@ class MainWindow:
             elif kind == "settings":
                 self._push(f"window.localdrop.settings({json.dumps(event[1])})")
             elif kind == "pc-status":
+                self.api._connect_finished()
                 self._push(f"window.localdrop.pc({json.dumps(event[1])})")
             elif kind == "error":
                 self._push(f"window.localdrop.ask('error', 'LocalDrop', {json.dumps(event[1])})")
@@ -288,8 +307,9 @@ class MainWindow:
 
     def run(self) -> None:
         page = Path(__file__).resolve().parent / "desktop.html"
+        title = os.environ.get("LOCALDROP_TITLE", "").strip() or "LocalDrop"
         self.window = webview.create_window(
-            "LocalDrop",
+            title,
             url=page.as_uri(),
             js_api=self.api,
             width=WINDOW_WIDTH,
@@ -313,6 +333,11 @@ class MainWindow:
         def work() -> None:
             try:
                 center_window(window, WINDOW_WIDTH, WINDOW_HEIGHT)
+                raw_shift = os.environ.get("LOCALDROP_WINDOW_SHIFT", "").strip()
+                shift = int(raw_shift) if raw_shift.lstrip("-").isdigit() else 0
+                move = getattr(window, "move", None)
+                if shift and move is not None:
+                    move(int(getattr(window, "x", 0)) + shift, int(getattr(window, "y", 0)))
                 attach(window)
             except (OSError, AttributeError, RuntimeError, TypeError, ValueError):
                 pass

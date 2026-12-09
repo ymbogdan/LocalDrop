@@ -2,14 +2,16 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import queue
 import threading
 from pathlib import Path
 
 from app.device.identity import load_or_create
 from app.i18n import normalize_language, tr
+from app.network.constants import DISCOVERY_PORT, PHONE_PORT
 from app.network.discovery import DiscoveryService, Peer
-from app.network.peer_link import PeerSession, phone_targets
+from app.network.peer_link import PeerSession, local_peer_targets
 from app.network.secure_channel import SecureError, SecureNode
 from app.phone.server import PhoneBridge
 from app.security.crypto_identity import load_or_create_crypto
@@ -22,12 +24,27 @@ from app.transfer.service import TransferService
 log = logging.getLogger("localdrop")
 
 
+def _env_port(name: str, default: int) -> int:
+    raw = os.environ.get(name, "").strip()
+    if raw.isdigit():
+        port = int(raw)
+        if 0 < port < 65536:
+            return port
+    return default
+
+
 class DesktopApp:
     def __init__(self, events: queue.Queue, commands: queue.Queue) -> None:
         self.events = events
         self.commands = commands
         self.loop = asyncio.new_event_loop()
         self.identity = load_or_create()
+        label = os.environ.get("LOCALDROP_DEVICE_NAME", "").strip()
+        if label:
+            try:
+                self.identity.rename(label)
+            except ValueError:
+                pass
         self.settings_path = self.identity.path.parent / "settings.json"
         self.settings = Settings.load(self.settings_path)
         self.crypto = load_or_create_crypto(self.identity.path.parent, self.identity.device_id)
@@ -63,7 +80,10 @@ class DesktopApp:
         self._transfer_id = ""
         self._transfer_name = ""
         self.peer = PeerSession()
+        self.peer.device_name = self.identity.device_name
         self._peer_view: dict[str, object] | None = None
+        self._peer_clips: dict[str, object] | None = None
+        self._peer_misses = 0
         self.discovery: DiscoveryService | None = None
         self.peers: dict[str, Peer] = {}
         self.sessions = {}
@@ -77,7 +97,7 @@ class DesktopApp:
     def start(self) -> None:
         self.events.put(("language", self.settings.language))
         self.events.put(("appearance", self.settings.appearance))
-        self.phone.start()
+        self.phone.start(_env_port("LOCALDROP_PHONE_PORT", PHONE_PORT))
         threading.Thread(target=self._run_loop, daemon=True).start()
 
     def _run_loop(self) -> None:
@@ -88,7 +108,13 @@ class DesktopApp:
 
     async def _serve(self) -> None:
         port = await self.node.start()
-        self.discovery = DiscoveryService(self.identity.device_id, self.identity.device_name, port)
+        self.discovery = DiscoveryService(
+            self.identity.device_id,
+            self.identity.device_name,
+            port,
+            discovery_port=_env_port("LOCALDROP_DISCOVERY_PORT", DISCOVERY_PORT),
+            phone_port=self.phone.port,
+        )
         self.discovery.add_listener(self._on_peer)
         await self.discovery.start()
         log.info("Secure connection established")
@@ -151,19 +177,28 @@ class DesktopApp:
                 return
             if kind == "share":
                 targets = [str(item) for item in command[2]] if len(command) > 2 else []
+                phone_targets = [item for item in targets if item != "peer"]
                 paths = self._ready_paths([Path(path) for path in command[1]])
                 if paths:
-                    self.phone.share(paths, targets)
-                    if self.peer.connected:
+                    self.phone.share(paths, phone_targets)
+                    if self.peer.connected and (not targets or "peer" in targets):
                         await asyncio.to_thread(self.peer.upload, paths)
             elif kind == "drop-phone":
                 self.phone.drop_phone(str(command[1]))
             elif kind == "connect-pc":
                 await asyncio.to_thread(self._connect_pc, str(command[1]))
+                if self.peer.connected:
+                    await self._pull_peer_clips()
             elif kind == "disconnect-pc":
                 self.peer.close()
                 self._peer_view = None
-                self.events.put(("pc-status", {"connected": False, "error": "", "name": "", "shares": []}))
+                self._peer_clips = None
+                self._peer_misses = 0
+                self.events.put(("pc-status", {"connected": False, "error": "", "name": "", "look": "", "shares": []}))
+                self.phone.publish_clips()
+            elif kind == "dismiss-peer":
+                await asyncio.to_thread(self.peer.dismiss, [str(item) for item in command[1]])
+                await self._refresh_peer()
             elif kind == "pull-peer":
                 await asyncio.to_thread(self._pull_peer, list(command[1]), str(command[2]))
             elif kind == "clear-shares":
@@ -214,7 +249,15 @@ class DesktopApp:
                 self.phone.share_clipboard = True
                 self.phone.publish_clips()
             elif kind == "clip-to-phone":
-                if self.phone.push_clip(str(command[1]), "pc"):
+                text = str(command[1])
+                if self.peer.connected:
+                    sent = await asyncio.to_thread(self.peer.send_clip, text)
+                    if sent:
+                        await self._pull_peer_clips()
+                        self.events.put(("phone-log", tr(self.settings.language, "text_sent")))
+                    else:
+                        self.events.put(("error", tr(self.settings.language, "notes_off")))
+                elif self.phone.push_clip(text, "pc"):
                     self.events.put(("phone-log", tr(self.settings.language, "text_sent")))
                 else:
                     self.events.put(("error", tr(self.settings.language, "notes_off")))
@@ -243,6 +286,7 @@ class DesktopApp:
             self.identity.rename(name)
             self.node.device_name = self.identity.device_name
             self.phone.device_name = self.identity.device_name
+            self.peer.device_name = self.identity.device_name
             self.settings.download_dir = Path(folder)
             self.settings.max_file_bytes = int(limit)
             self.settings.max_concurrent_transfers = int(slots)
@@ -269,13 +313,16 @@ class DesktopApp:
             host = url.split("://", 1)[-1].rsplit(":", 1)[0]
             if host:
                 own.add(host)
-        targets = phone_targets([peer.address for peer in self.peers.values()], own)
+        found = [(peer.address, int(peer.phone_port or 0)) for peer in self.peers.values()]
+        targets = local_peer_targets(found, own, int(self.phone.port))
         error = self.peer.open(targets, code, self.phone.pin)
         if error:
             self.peer.close()
             self._peer_view = None
-            self.events.put(("pc-status", {"connected": False, "error": error, "name": "", "shares": []}))
+            self._peer_misses = 0
+            self.events.put(("pc-status", {"connected": False, "error": error, "name": "", "look": "", "shares": []}))
             return
+        self._peer_misses = 0
         self._emit_peer(self.peer.view())
 
     def _pull_peer(self, file_ids: list[str], folder: str) -> None:
@@ -298,12 +345,38 @@ class DesktopApp:
     async def _refresh_peer(self) -> None:
         view = await asyncio.to_thread(self.peer.snapshot)
         if view is None:
+            self._peer_misses += 1
+            if self._peer_misses < 3:
+                return
             self.peer.close()
             self._peer_view = None
-            self.events.put(("pc-status", {"connected": False, "error": "missing", "name": "", "shares": []}))
+            self._peer_clips = None
+            self._peer_misses = 0
+            self.events.put(("pc-status", {"connected": False, "error": "missing", "name": "", "look": "", "shares": []}))
+            self.phone.publish_clips()
             return
+        self._peer_misses = 0
         if view != self._peer_view:
             self._emit_peer(view)
+        await self._pull_peer_clips()
+
+    async def _pull_peer_clips(self) -> None:
+        payload = await asyncio.to_thread(self.peer.clips)
+        if not isinstance(payload, dict):
+            return
+        items = []
+        for item in payload.get("items") or []:
+            if not isinstance(item, dict):
+                continue
+            copy = dict(item)
+            copy["way"] = "pc" if item.get("way") == "phone" else "phone"
+            items.append(copy)
+        shown = dict(payload)
+        shown["items"] = items
+        if shown == self._peer_clips:
+            return
+        self._peer_clips = shown
+        self.events.put(("phone-clips", shown))
 
     def _emit_peer(self, view: dict[str, object] | None) -> None:
         if view is None:
@@ -313,6 +386,7 @@ class DesktopApp:
             "connected": True,
             "error": "",
             "name": view["name"],
+            "look": view.get("look") or "",
             "shares": view["shares"],
         }))
 

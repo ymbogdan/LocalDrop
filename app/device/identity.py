@@ -12,6 +12,9 @@ MAX_NAME_LENGTH = 64
 
 
 def default_data_dir() -> Path:
+    override = os.environ.get("LOCALDROP_HOME", "").strip()
+    if override:
+        return Path(override)
     if os.name == "nt":
         base = os.environ.get("APPDATA")
         root = Path(base) if base else Path.home() / "AppData" / "Roaming"

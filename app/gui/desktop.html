@@ -64,7 +64,6 @@
             <div id="peer-slots"></div>
             <input id="peer-code" type="hidden">
           </label>
-          <p class="hint pc-only" id="peer-note" role="status"></p>
       </div>
       <p class="hint" id="phones-hint" hidden></p>
       <div class="list" id="phones"></div>
@@ -161,7 +160,7 @@
     <p class="hint" id="peek-meta"></p>
   </div>
   <div class="toast" id="toast"></div>
-  <div class="drop-hint" id="drop-overlay" aria-hidden="true"><span data-i18n="drop_here">Release the files to send them to the phone.</span></div>
+  <div class="drop-hint" id="drop-overlay" aria-hidden="true"><span data-i18n="drop_here">Release the files. They are sent only when you press the green button.</span></div>
   <script src="glass-surface.js"></script>
   <script src="code-slots.js"></script>
   <script>
@@ -176,6 +175,7 @@
     let lastLink = null;
     let lastOnline = null;
     let lastPc = null;
+    let lastPhoneRows = [];
     let publishedFolder = "";
     let zoomed = false;
     let lastShares = null;
@@ -183,6 +183,7 @@
     let lastClips = null;
     let lastSettings = null;
     let pendingSend = [];
+    let ownLook = "nebula";
     const STR = {
       en: {
         theme: "Style", settings: "Settings", address: "Address", address_title: "Connection address", waiting_network: "Waiting for the network…",
@@ -201,7 +202,7 @@
         clip_from_phone: "From the phone", clip_on_phone: "On the phone", seconds_left: "{left} s left",
         remove: "Remove {name}", copied: "Address copied", text_sent: "Text sent to the phone",
         done_copied: "Address copied", code_copied: "Code copied", done_saved: "Saved", done_discarded: "Discarded", done_cleared: "Cleared",
-        drop_here: "Release the files to send them to the phone.",
+        drop_here: "Release the files. They are sent only when you press the green button.",
         look_label: "Theme", look_section: "Appearance", language: "Language", other_settings: "Other settings",
         look_nebula: "Nebula", look_crimson: "Crimson", look_sapphire: "Sapphire", look_jungle: "Jungle", look_purple: "Purple Rain", look_moon: "Moon", look_tiffany: "Tiffany",
         mode_phone: "Host", mode_pc: "Connect",
@@ -242,7 +243,7 @@
         clip_from_phone: "Dal telefono", clip_on_phone: "Sul telefono", seconds_left: "Ancora {left} s",
         remove: "Rimuovi {name}", copied: "Indirizzo copiato", text_sent: "Testo mandato al telefono",
         done_copied: "Indirizzo copiato", code_copied: "Codice copiato", done_saved: "Salvato", done_discarded: "Scartato", done_cleared: "Svuotato",
-        drop_here: "Rilascia i file per mandarli al telefono.",
+        drop_here: "Rilascia i file. Partono solo quando premi il tasto verde.",
         look_label: "Tema", look_section: "Aspetto", language: "Lingua", other_settings: "Altre impostazioni",
         look_nebula: "Nebula", look_crimson: "Cremisi", look_sapphire: "Zaffiro", look_jungle: "Giungla", look_purple: "Purple Rain", look_moon: "Luna", look_tiffany: "Tiffany",
         mode_phone: "Crea", mode_pc: "Connettiti",
@@ -390,6 +391,11 @@
       link(urls, pin, folder, qr, fingerprint, online, name) {
         const connected = !!online;
         const previousFolder = lastLink ? lastLink[2] : "";
+        const previousPin = lastLink ? lastLink[1] : "";
+        if (connected && previousPin && previousPin !== pin) {
+          showJoinQr = false;
+          lastOnline = false;
+        }
         lastLink = [urls, pin, folder, qr, fingerprint, connected, name || ""];
         const ready = urls.length && !urls[0].includes("127.0.0.1");
         shareUrl = ready ? urls[0] : "";
@@ -405,17 +411,17 @@
       pc(data) {
         const prev = lastPc;
         lastPc = data;
-        const note = document.getElementById("peer-note");
         const box = document.getElementById("peer-files");
         if (data.connected) {
-          note.textContent = t("peer_connected", { name: data.name || "" });
-          if (window.peerSlots && (!prev || !prev.connected)) window.peerSlots.setStatus("success");
           document.body.classList.add("pc-linked");
+          if (window.peerSlots && (!prev || !prev.connected)) window.peerSlots.setStatus("success");
+          if (data.look) paintLook(data.look);
         } else {
-          note.textContent = data.error ? t("peer_" + data.error) : "";
           document.body.classList.remove("pc-linked");
-          if (window.peerSlots && data.error && (!prev || prev.error !== data.error || prev.connected)) window.peerSlots.setStatus("error");
-          else if (window.peerSlots && prev && prev.connected) window.peerSlots.setStatus("idle");
+          paintLook(ownLook);
+          if (data.error && (!prev || prev.error !== data.error || prev.connected)) toast(t("peer_" + data.error));
+          if (window.peerSlots && data.error) window.peerSlots.setStatus("error");
+          else if (window.peerSlots) window.peerSlots.clear();
         }
         box.innerHTML = "";
         (data.shares || []).forEach((item) => {
@@ -429,6 +435,14 @@
           label.appendChild(document.createTextNode(" " + item.name));
           box.appendChild(label);
         });
+        paintReceiveActions();
+        paintPhones(lastPhoneRows);
+      },
+      stage(paths) {
+        (Array.isArray(paths) ? paths : []).forEach((path) => {
+          if (path && !pendingSend.includes(path)) pendingSend.push(path);
+        });
+        paintPending();
       },
       shares(items) {
         lastShares = items;
@@ -486,8 +500,6 @@
         more.setAttribute("aria-expanded", "false");
         empty.hidden = items.length > 0;
         dash.hidden = items.length > 0;
-        document.getElementById("inbox-drop").disabled = !items.length;
-        document.getElementById("inbox-save").disabled = !items.length;
         items.forEach((item, index) => {
           const label = document.createElement("label");
           label.className = "item";
@@ -501,6 +513,7 @@
           bindPeek(label, item);
           (index === 0 ? box : rest).appendChild(label);
         });
+        paintReceiveActions();
       },
       log(line) {
         const current = [...activityEl.querySelectorAll(".item")].map((node) => node.textContent);
@@ -530,7 +543,10 @@
       },
       language(code) { applyLanguage(code); },
       look(code) { applyLook(code); },
-      phones(rows) { paintPhones(rows || []); },
+      phones(rows) {
+        lastPhoneRows = rows || [];
+        paintPhones(lastPhoneRows);
+      },
       clips(data) {
         lastClips = data;
         const note = document.getElementById("clip-note");
@@ -618,6 +634,15 @@
     function selectedPeer() {
       return [...document.querySelectorAll("#peer-files input:checked")].map((node) => node.dataset.id);
     }
+    function paintReceiveActions() {
+      const incoming = document.querySelectorAll("#inbox input, #inbox-rest input").length;
+      const remote = document.querySelectorAll("#peer-files input").length;
+      const waiting = incoming + remote > 0;
+      document.getElementById("inbox-empty").hidden = waiting;
+      document.getElementById("inbox-dash").hidden = waiting;
+      document.getElementById("inbox-save").disabled = !waiting;
+      document.getElementById("inbox-drop").disabled = !waiting;
+    }
     document.getElementById("inbox-save").onclick = () => {
       const folder = document.getElementById("inbox-folder").value;
       const incoming = selectedInbox();
@@ -628,8 +653,11 @@
       flashButton(document.getElementById("inbox-save"), "done_saved");
     };
     document.getElementById("inbox-drop").onclick = () => {
-      if (!selectedInbox().length) return;
-      pywebview.api.discard_incoming(selectedInbox());
+      const incoming = selectedInbox();
+      const remote = selectedPeer();
+      if (!incoming.length && !remote.length) return;
+      if (incoming.length) pywebview.api.discard_incoming(incoming);
+      if (remote.length) pywebview.api.dismiss_peer(remote);
       flashButton(document.getElementById("inbox-drop"), "done_discarded");
     };
     document.getElementById("clip-send").onclick = async () => {
@@ -950,6 +978,8 @@
       const label = document.getElementById("connected-label");
       const wash = badge.querySelector(".connect-wash");
       if (qr) lastQr = qr;
+      const pinBox = document.querySelector(".address-line .pin");
+      if (pinBox) pinBox.hidden = !!(ready && connected && !showJoinQr);
       if (!ready) {
         image.hidden = true;
         badge.hidden = true;
@@ -1022,15 +1052,19 @@
       const mapped = lookAlias[look] || look;
       return looks.includes(mapped) ? mapped : "nebula";
     }
-    function applyLook(look) {
+    function paintLook(look) {
       const chosen = canonLook(look);
       document.body.classList.remove("theme-glass", "theme-violet", "theme-green", "theme-electric");
       looks.forEach((name) => document.body.classList.toggle("theme-" + name, name === chosen));
-      localStorage.setItem(lookKey, chosen);
       document.querySelectorAll(".look-card").forEach((button) => {
         button.setAttribute("aria-checked", button.dataset.look === chosen ? "true" : "false");
       });
       if (window.peerSlots) window.peerSlots.paintTheme();
+    }
+    function applyLook(look) {
+      ownLook = canonLook(look);
+      localStorage.setItem(lookKey, ownLook);
+      if (!document.body.classList.contains("pc-linked")) paintLook(ownLook);
     }
     document.querySelectorAll(".look-card").forEach((button) => {
       button.onclick = () => {
@@ -1062,7 +1096,7 @@
       paintLink(ready, lastQr, true);
     };
     document.addEventListener("keydown", (event) => {
-      if (!document.body.classList.contains("mode-pc") || !window.peerSlots) return;
+      if (!document.body.classList.contains("mode-pc") || document.body.classList.contains("pc-linked") || !window.peerSlots) return;
       const field = event.target.closest("input, textarea");
       if (field && field.id !== "peer-code") return;
       if (!/^[0-9]$/.test(event.key) && event.key !== "Backspace") return;

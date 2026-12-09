@@ -452,6 +452,8 @@ button.icon-sq:disabled {
 .connected-bar .connect-wash { background: #3eea78; color: #083018; }
 .connected-bar.settled .connect-wash { display: none; }
 body.mode-pc:not(.pc-linked) .pc-wait { display: none; }
+body.mode-pc.pc-linked .code-entry { display: none !important; }
+body.mode-pc.pc-linked .connect-card { display: none !important; }
 body.mode-pc .own-code { display: none !important; }
 .code-slots__caret { display: none; }
 @keyframes connect-wash {
@@ -669,6 +671,7 @@ body.mode-pc .own-code { display: none !important; }
 .address-copy { display: flex; flex-direction: column; gap: 10px; }
 
 .pin { display: flex; gap: 10px; }
+.pin[hidden] { display: none !important; }
 
 .pin > button {
   flex: 1;
@@ -833,6 +836,7 @@ textarea.field { min-height: 88px; resize: vertical; display: block; }
 #bar-fill { height: 100%; width: 0; background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 72%, white), var(--accent-deep)); transition: width 0.25s cubic-bezier(0.2, 0.8, 0.2, 1); }
 
 .link-slot { margin: 14px auto 0; }
+#phones:not(:empty) { margin-top: 22px; }
 .qr {
   display: block;
   width: 100%;
@@ -1331,6 +1335,27 @@ body::before {
 }
 .shell { position: relative; z-index: 1; }
 .link-slot { width: min(220px, 100%); height: auto; aspect-ratio: 1; }
+.path-box {
+  box-shadow: none;
+  filter: none;
+  overflow: hidden;
+}
+body:not(.setup) .path-box .field,
+.path-box .field,
+.path-box .field:focus {
+  width: auto;
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 12px 0;
+  color: #fff;
+  background: transparent;
+  border: 0;
+  outline: none;
+  box-shadow: none;
+  appearance: none;
+  -webkit-appearance: none;
+}
 label.folder > span:first-child {
   position: absolute;
   width: 1px;

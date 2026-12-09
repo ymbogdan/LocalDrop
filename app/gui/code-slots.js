@@ -13,6 +13,7 @@
     let status = "idle";
     let focused = false;
     let locked = false;
+    let generation = 0;
 
     root.className = "code-slots" + (options.className ? " " + options.className : "");
     root.innerHTML = "";
@@ -93,6 +94,7 @@
       active = 0;
       status = "idle";
       locked = false;
+      input.value = "";
       delete wash.dataset.show;
       cells.forEach((_, index) => dropFill(index));
       paint();
@@ -119,7 +121,7 @@
     }
 
     function insert(raw, from) {
-      if (locked || status === "success") return;
+      if (locked || status === "success" || status === "error") return;
       const chars = digitsOf(raw);
       if (!chars) return;
       const start = from == null ? active : from;
@@ -134,6 +136,7 @@
       if (!touched.length) return;
       const full = slots.every(Boolean);
       active = Math.min(index, length - 1);
+      if (full) locked = true;
       status = "idle";
       paint();
       touched.forEach((slot, step) => {
@@ -206,35 +209,33 @@
     });
 
     function setStatus(next) {
+      generation += 1;
+      const ticket = generation;
       status = next;
       if (next === "success") {
         locked = true;
         wash.dataset.show = "";
         paint();
-        window.setTimeout(() => {
-          if (status === "success") wipe();
-        }, 720);
         return;
       }
       if (next === "error") {
+        locked = true;
         paint();
-        const filled = slots.map((char, index) => (char ? index : -1)).filter((index) => index >= 0).reverse();
-        filled.forEach((index, step) => {
-          window.setTimeout(() => {
-            slots[index] = "";
-            dropFill(index);
-            paint();
-          }, reduce ? 0 : step * cascade);
-        });
         window.setTimeout(() => {
+          if (ticket !== generation) return;
           wipe();
-          emit(false);
-        }, reduce ? 180 : Math.max(cascade * Math.max(filled.length, 1), 220));
+          input.focus();
+        }, reduce ? 80 : 240);
         return;
       }
       locked = false;
       delete wash.dataset.show;
       paint();
+    }
+
+    function clear() {
+      generation += 1;
+      wipe();
     }
 
     function press(key) {
@@ -249,7 +250,7 @@
     paintTheme();
     paint();
     if (options.autoFocus) input.focus();
-    return { setStatus: setStatus, paintTheme: paintTheme, focus: () => input.focus(), press: press };
+    return { setStatus: setStatus, paintTheme: paintTheme, focus: () => input.focus(), press: press, clear: clear };
   }
 
   window.mountCodeSlots = mountCodeSlots;

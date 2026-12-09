@@ -15,7 +15,7 @@ from typing import Literal
 
 from app.device.identity import normalize_device_name
 from app.network.adapters import _allowed_indexes
-from app.network.constants import DISCOVERY_PORT, PROTOCOL_VERSION
+from app.network.constants import DISCOVERY_PORT, PHONE_PORT, PROTOCOL_VERSION
 
 log = logging.getLogger("localdrop")
 
@@ -35,6 +35,7 @@ class Peer:
     address: str
     port: int
     code: str = ""
+    phone_port: int = PHONE_PORT
 
 
 @dataclass(frozen=True)
@@ -44,6 +45,7 @@ class Announcement:
     port: int
     protocol_version: int
     code: str = ""
+    phone: int = PHONE_PORT
 
 
 @dataclass
@@ -54,9 +56,10 @@ class _PeerRecord:
     port: int
     last_seen: float
     code: str = ""
+    phone: int = PHONE_PORT
 
     def snapshot(self) -> Peer:
-        return Peer(self.device_id, self.device_name, self.address, self.port, self.code)
+        return Peer(self.device_id, self.device_name, self.address, self.port, self.code, self.phone)
 
 
 class _DiscoveryProtocol(asyncio.DatagramProtocol):
@@ -82,6 +85,7 @@ class DiscoveryService:
         timeout: float = DEFAULT_TIMEOUT_SECONDS,
         announce_targets: list[tuple[str, int]] | None = None,
         bind_host: str = "0.0.0.0",
+        phone_port: int = PHONE_PORT,
     ) -> None:
         self.device_id = device_id
         self.device_name = device_name
@@ -92,6 +96,7 @@ class DiscoveryService:
         self._announce_targets = announce_targets
         self._dynamic_targets = announce_targets is None
         self._bind_host = bind_host
+        self.phone_port = phone_port if _valid_port(phone_port) else PHONE_PORT
         self._bound_port = discovery_port
         self.code = ""
         self._transport: asyncio.DatagramTransport | None = None
@@ -122,11 +127,21 @@ class DiscoveryService:
         if self._transport is not None:
             return
         loop = asyncio.get_running_loop()
-        self._transport, _protocol = await loop.create_datagram_endpoint(
-            lambda: _DiscoveryProtocol(self),
-            local_addr=(self._bind_host, self._discovery_port),
-            allow_broadcast=True,
-        )
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+            sock.bind((self._bind_host, self._discovery_port))
+            self._transport, _protocol = await loop.create_datagram_endpoint(
+                lambda: _DiscoveryProtocol(self),
+                sock=sock,
+            )
+        except Exception:
+            try:
+                sock.close()
+            except OSError:
+                pass
+            raise
         sockname = self._transport.get_extra_info("sockname")
         self._bound_port = int(sockname[1])
         self._tasks = [
@@ -174,6 +189,7 @@ class DiscoveryService:
                     port=announcement.port,
                     last_seen=now,
                     code=announcement.code,
+                    phone=announcement.phone,
                 )
                 self._peers[announcement.device_id] = record
                 event = ("appeared", record.snapshot())
@@ -183,11 +199,13 @@ class DiscoveryService:
                     or current.address != source_ip
                     or current.port != announcement.port
                     or current.code != announcement.code
+                    or current.phone != announcement.phone
                 )
                 current.device_name = announcement.device_name
                 current.address = source_ip
                 current.port = announcement.port
                 current.code = announcement.code
+                current.phone = announcement.phone
                 current.last_seen = now
                 if changed:
                     event = ("updated", current.snapshot())
@@ -236,6 +254,7 @@ class DiscoveryService:
             device_name=self.device_name,
             tcp_port=self.tcp_port,
             code=self.code,
+            phone=self.phone_port,
         )
         for host, port in targets:
             try:
@@ -251,13 +270,14 @@ class DiscoveryService:
                 log.exception("Discovery listener failed")
 
 
-def encode_announcement(device_id: str, device_name: str, tcp_port: int, code: str = "") -> bytes:
+def encode_announcement(device_id: str, device_name: str, tcp_port: int, code: str = "", phone: int = 0) -> bytes:
     payload = {
         "type": DISCOVERY_TYPE,
         "device_id": device_id,
         "device_name": device_name,
         "port": tcp_port,
         "protocol_version": PROTOCOL_VERSION,
+        "phone": phone if _valid_port(phone) else PHONE_PORT,
     }
     if code.isdigit() and len(code) == 8:
         payload["code"] = code
@@ -295,12 +315,15 @@ def decode_announcement(data: bytes) -> Announcement | None:
         return None
     raw_code = raw.get("code")
     code = raw_code if isinstance(raw_code, str) and raw_code.isdigit() and len(raw_code) == 8 else ""
+    raw_phone = raw.get("phone")
+    phone = int(raw_phone) if _valid_port(raw_phone) else PHONE_PORT
     return Announcement(
         device_id=parsed_id,
         device_name=parsed_name,
         port=port,
         protocol_version=version,
         code=code,
+        phone=phone,
     )
 
 

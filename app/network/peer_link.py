@@ -18,6 +18,22 @@ from app.security.validation import SecurityError, unique_destination
 
 _CSRF = re.compile(r'name="csrf" value="([^"]+)"')
 _ID = re.compile(r"^[0-9a-f]{32}$")
+_PEER_AGENT = "LocalDrop-Peer"
+
+
+def _peer_headers(cookie: str = "", csrf: str = "", content_type: str = "", length: int | None = None, name: str = "") -> dict[str, str]:
+    headers = {"User-Agent": _PEER_AGENT}
+    if name:
+        headers["X-LocalDrop-Name"] = quote(name)
+    if cookie:
+        headers["Cookie"] = cookie
+    if csrf:
+        headers["X-LocalDrop-CSRF"] = csrf
+    if content_type:
+        headers["Content-Type"] = content_type
+    if length is not None:
+        headers["Content-Length"] = str(length)
+    return headers
 
 
 class PeerSession:
@@ -29,7 +45,12 @@ class PeerSession:
         self.cookie = ""
         self.csrf = ""
         self.name = ""
+        self.device_name = ""
+        self.look = "nebula"
         self.shares: list[dict[str, str]] = []
+
+    def _headers(self, cookie: str = "", csrf: str = "", content_type: str = "", length: int | None = None) -> dict[str, str]:
+        return _peer_headers(cookie, csrf, content_type, length, self.device_name)
 
     @property
     def connected(self) -> bool:
@@ -37,13 +58,22 @@ class PeerSession:
             return bool(self.host)
 
     def close(self) -> None:
+        self._bye()
         with self._lock:
             self.host = ""
             self.port = 0
             self.cookie = ""
             self.csrf = ""
             self.name = ""
+            self.look = "nebula"
             self.shares = []
+
+    def _bye(self) -> None:
+        with self._lock:
+            host, port, cookie, csrf = self.host, self.port, self.cookie, self.csrf
+        if not host:
+            return
+        self._status(host, port, "POST", "/bye", cookie, csrf, b"", "text/plain")
 
     def open(self, targets: list[tuple[str, int]], pin: str, own_pin: str) -> str:
         digits = "".join(ch for ch in pin if ch.isdigit())
@@ -64,7 +94,7 @@ class PeerSession:
         with self._lock:
             if not self.host:
                 return None
-            return {"name": self.name, "shares": [dict(item) for item in self.shares]}
+            return {"name": self.name, "look": self.look, "shares": [dict(item) for item in self.shares]}
 
     def snapshot(self) -> dict[str, object] | None:
         with self._lock:
@@ -79,14 +109,16 @@ class PeerSession:
             if isinstance(item, dict) and _ID.match(str(item.get("id") or "")):
                 shares.append({"id": str(item["id"]), "name": str(item.get("name") or "file")})
         name = str(payload.get("name") or host)
+        look = str(payload.get("look") or "nebula")
         csrf = str(payload.get("csrf") or "")
         with self._lock:
             if self.host != host:
                 return None
             self.csrf = csrf or self.csrf
             self.name = name
+            self.look = look
             self.shares = shares
-            return {"name": self.name, "shares": list(self.shares)}
+            return {"name": self.name, "look": self.look, "shares": list(self.shares)}
 
     def upload(self, paths: list[Path]) -> bool:
         with self._lock:
@@ -118,6 +150,55 @@ class PeerSession:
         )
         return status in {200, 303}
 
+    def dismiss(self, file_ids: list[str]) -> bool:
+        clean = [item for item in file_ids if _ID.match(item)]
+        with self._lock:
+            host, port, cookie, csrf = self.host, self.port, self.cookie, self.csrf
+            if clean:
+                self.shares = [item for item in self.shares if item["id"] not in set(clean)]
+        if not host or not clean:
+            return False
+        body = "&".join(f"id={quote(item)}" for item in clean).encode()
+        status = self._status(
+            host,
+            port,
+            "POST",
+            "/dismiss",
+            cookie,
+            csrf,
+            body,
+            "application/x-www-form-urlencoded",
+        )
+        return status == 200
+
+    def clips(self) -> dict[str, object] | None:
+        with self._lock:
+            host, port, cookie = self.host, self.port, self.cookie
+        if not host:
+            return None
+        status, payload = self._json(host, port, "GET", "/clips", cookie, "")
+        if status != 200 or not isinstance(payload, dict):
+            return None
+        return payload
+
+    def send_clip(self, text: str) -> bool:
+        with self._lock:
+            host, port, cookie, csrf = self.host, self.port, self.cookie, self.csrf
+        if not host or not text.strip():
+            return False
+        body = f"text={quote(text)}".encode()
+        status = self._status(
+            host,
+            port,
+            "POST",
+            "/clip",
+            cookie,
+            csrf,
+            body,
+            "application/x-www-form-urlencoded",
+        )
+        return status == 200
+
     def download(self, file_id: str, folder: Path) -> Path | None:
         if not _ID.match(file_id):
             return None
@@ -128,7 +209,7 @@ class PeerSession:
             return None
         conn = self._conn(host, port)
         try:
-            conn.request("GET", f"/file/{file_id}", headers={"Cookie": cookie})
+            conn.request("GET", f"/file/{file_id}", headers=self._headers(cookie))
             response = conn.getresponse()
             data = response.read()
         except OSError:
@@ -150,7 +231,7 @@ class PeerSession:
     def _login(self, host: str, port: int, pin: str) -> str:
         conn = self._conn(host, port)
         try:
-            conn.request("GET", "/")
+            conn.request("GET", "/", headers=self._headers())
             page = conn.getresponse()
             html = page.read().decode("utf-8", "replace")
             token = _CSRF.search(html)
@@ -161,10 +242,7 @@ class PeerSession:
                 "POST",
                 "/unlock",
                 body,
-                {
-                    "Content-Type": "application/x-www-form-urlencoded",
-                    "Content-Length": str(len(body)),
-                },
+                self._headers(content_type="application/x-www-form-urlencoded", length=len(body)),
             )
             opened = conn.getresponse()
             opened.read()
@@ -190,14 +268,13 @@ class PeerSession:
             self.cookie = cookie
             self.csrf = str(payload.get("csrf") or token.group(1))
             self.name = str(payload.get("name") or host)
+            self.look = str(payload.get("look") or "nebula")
             self.shares = shares
         return "ok"
 
     def _json(self, host: str, port: int, method: str, path: str, cookie: str, csrf: str):
         conn = self._conn(host, port)
-        headers = {"Cookie": cookie}
-        if csrf:
-            headers["X-LocalDrop-CSRF"] = csrf
+        headers = self._headers(cookie, csrf)
         try:
             conn.request(method, path, headers=headers)
             response = conn.getresponse()
@@ -217,13 +294,7 @@ class PeerSession:
 
     def _status(self, host, port, method, path, cookie, csrf, body, content_type) -> int:
         conn = self._conn(host, port)
-        headers = {
-            "Cookie": cookie,
-            "Content-Type": content_type,
-            "Content-Length": str(len(body)),
-        }
-        if csrf:
-            headers["X-LocalDrop-CSRF"] = csrf
+        headers = self._headers(cookie, csrf, content_type, len(body))
         try:
             conn.request(method, path, body, headers)
             response = conn.getresponse()
@@ -236,6 +307,25 @@ class PeerSession:
 
     def _conn(self, host: str, port: int) -> HTTPSConnection:
         return HTTPSConnection(host, port, timeout=4, context=self._ssl)
+
+
+def local_peer_targets(found: list[tuple[str, int]], own: set[str], own_port: int) -> list[tuple[str, int]]:
+    targets: list[tuple[str, int]] = []
+    seen: set[tuple[str, int]] = set()
+    for address, port in found:
+        service = port if port else PHONE_PORT
+        local = address in own or address.startswith("127.")
+        if local and service == own_port:
+            continue
+        host = "127.0.0.1" if local else address
+        key = (host, service)
+        if key in seen:
+            continue
+        seen.add(key)
+        targets.append(key)
+    if targets:
+        return targets
+    return phone_targets([], own)
 
 
 def phone_targets(peers: list[str], own: set[str]) -> list[tuple[str, int]]:

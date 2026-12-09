@@ -100,6 +100,7 @@ class DiscoveryServiceTests(unittest.TestCase):
                 announce_targets=[],
                 interval=5,
                 timeout=30,
+                phone_port=47923,
             )
             right = DiscoveryService(
                 str(uuid.uuid4()),
@@ -124,6 +125,7 @@ class DiscoveryServiceTests(unittest.TestCase):
                 self.assertEqual(peers[0].device_name, "DESKTOP-BOGDAN")
                 self.assertEqual(peers[0].address, "127.0.0.1")
                 self.assertEqual(peers[0].port, 47001)
+                self.assertEqual(peers[0].phone_port, 47923)
                 self.assertEqual(events, [("appeared", "DESKTOP-BOGDAN")])
             finally:
                 await left.stop()
