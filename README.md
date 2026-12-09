@@ -1,61 +1,61 @@
 # LocalDrop
 
-LocalDrop sposta file tra un PC Windows e un telefono, oppure tra due computer, sulla rete locale. Il telefono usa il browser. Non c’è un account e i file non passano da un cloud.
+LocalDrop moves files between a Windows PC and a phone, or between two computers, on the local network. The phone uses its browser. There is no account, and files do not go through a cloud.
 
 ![Nebula](backgrounds/Nebula-example.png)
 
-## Installazione
+## Install
 
-Apri `dist\LocalDrop.exe`.
+Open `dist\LocalDrop.exe`.
 
-La prima volta LocalDrop chiede la cartella di installazione. Puoi cambiarla e puoi aggiungere un collegamento sul desktop e nel menu Start. Alle aperture successive si apre direttamente la finestra già installata.
+The first time, LocalDrop asks for the install folder. You can change it, and you can add a desktop shortcut and a Start menu shortcut. After that, opening the installed copy shows the window directly.
 
-Per aggiornare, apri il nuovo `LocalDrop.exe`. Sostituisce la copia installata e ricorda la cartella già scelta. Impostazioni, chiavi e certificato restano in `%APPDATA%\LocalDrop`.
+To update, open the new `LocalDrop.exe`. It replaces the installed copy and remembers the folder already in use. Settings, keys, and the certificate stay in `%APPDATA%\LocalDrop`.
 
-Serve Windows 10 o 11. Il telefono deve essere sulla stessa rete del PC: Wi‑Fi dello stesso router, oppure cavo con l’hotspot personale del telefono acceso. Il solo cavo USB non basta, perché il browser ha bisogno di un indirizzo di rete.
+Windows 10 or 11 is required. The phone must be on the same network as the PC: the Wi-Fi of the same router, or a cable with the phone's personal hotspot turned on. USB alone is not enough, because the browser needs a network address.
 
-## Come si usa
+## How it works
 
-All’avvio scegli come collegarti.
+On launch, choose how to connect.
 
-**Crea** apre questo computer per un telefono. Compare l’indirizzo HTTPS, il codice a 8 cifre e il QR. Inquadri il QR con la fotocamera del telefono e si apre la pagina nel browser. Safari su iPhone e Chrome su Android usano la stessa pagina: non c’è un’app da installare.
+**Host** opens this computer for a phone. The window shows the HTTPS address, an 8-digit code, and a QR code. Point the phone camera at the QR and the page opens in the browser. Safari on iPhone and Chrome on Android use that same page. There is no phone app to install.
 
-Il browser avvisa che la connessione non è privata. È normale: il certificato è creato su questo PC per la rete locale. Continua sulla pagina. Non disattivare HTTPS.
+The browser warns that the connection is not private. That warning is expected: the certificate is created on this PC for the local network. Continue to the page. Do not turn HTTPS off.
 
-Se il QR è già stato usato, inserisci sul telefono il codice a 8 cifre mostrato sul computer.
+If the QR was already used, enter the 8-digit code shown on the computer.
 
-Quando un telefono è collegato, la barra diventa **Connesso**. Un clic su quella scritta mostra un QR nuovo, per un altro telefono, senza staccare il primo. Il codice numerico nel frattempo si rinnova.
+When a phone is connected, the bar becomes **Connected**. Click that label to show a new QR for another phone, without disconnecting the first one. The numeric code refreshes at the same time.
 
-**Connettiti** entra in un altro computer. Inserisci le 8 cifre che vedi su quel PC: all’ultima cifra il collegamento parte da solo. File, appunti e attività compaiono solo dopo che il collegamento è riuscito.
+**Connect** joins another computer. Type the 8 digits shown on that PC. The link starts on its own at the eighth digit. Files, notes, and activity appear only after the connection succeeds.
 
-La lingua si cambia con **EN / IT** in alto. La scelta resta salvata.
+Switch language with **EN / IT** at the top. The choice is saved.
 
-## Dal telefono al computer
+## From the phone to the computer
 
-1. Sul telefono scegli i file e inviali.
-2. Sul PC compaiono sotto **Dal telefono**. Se sono più di uno, il primo resta visibile e gli altri si aprono da **Altri file**.
-3. La cartella di destinazione è la riga del percorso: un clic apre la scelta della cartella.
-4. **Salva selezionati** scrive i file in quella cartella. **Elimina** li toglie dalla lista, senza copiarli.
+1. On the phone, choose the files and send them.
+2. On the PC they show up under **From the phone**. If there is more than one, the first stays visible and the rest open from **More files**.
+3. The destination folder is the path row. Click it to pick a folder.
+4. **Save selected** writes the files into that folder. **Delete** removes them from the list without copying them.
 
-Il file salvato è l’originale, con data e metadati. Non c’è un secondo download.
+The saved file is the original, with its date and metadata. There is no second download.
 
-## Dal computer al telefono
+## From the computer to the phone
 
-1. In **Verso il telefono** premi **Scegli file**. Puoi scegliere anche una cartella: parte come un unico archivio e sul PC viene riaperta come cartella.
-2. **Invia** è verde solo quando c’è qualcosa da mandare. **Svuota** è rosso solo quando c’è qualcosa da togliere. Senza file restano grigi e non si cliccano.
-3. Sul telefono apri la pagina e scarica il file. Per una foto o un video, **Salva in Foto** usa la condivisione del sistema e mette il file in galleria alla qualità originale.
+1. Under **To the phone**, press **Choose files**. A folder can be chosen too: it is sent as one archive and unpacked back into a folder on the PC.
+2. **Send** is green only when there is something to send. **Clear** is red only when there is something to remove. With nothing selected they stay gray and cannot be clicked.
+3. On the phone, open the page and download the file. For a photo or a video, **Save to Photos** uses the system share sheet and puts the file in the gallery at the original quality.
 
-Puoi anche trascinare i file sulla finestra di LocalDrop.
+You can also drag files onto the LocalDrop window.
 
-## Appunti e attività
+## Notes and activity
 
-**Appunti** è sempre attivo. Un testo scritto sul PC arriva sul telefono e uno scritto sul telefono arriva sul PC. I testi in attesa si cancellano da soli: i minuti si impostano in Impostazioni, da 1 a 240, e il valore iniziale è 5. Il testo originale che hai copiato sul telefono o sul PC non viene toccato.
+**Notes** is always on. Text written on the PC reaches the phone, and text written on the phone reaches the PC. Waiting texts delete themselves. The minutes are in Settings, from 1 to 240, and the default is 5. The original text you copied on the phone or on the PC is not deleted.
 
-**Attività** è l’ultimo riquadro. Si apre e si chiude, e mostra i trasferimenti in corso, con pausa, annulla, velocità e tempo restante.
+**Activity** is the last panel. It opens and closes, and shows transfers in progress, with pause, cancel, speed, and time left.
 
-## Temi
+## Themes
 
-Il tema si sceglie in fondo alle Impostazioni. Nebula è quello iniziale. La scelta resta dopo la chiusura.
+The theme is chosen at the bottom of Settings. Nebula is the default. The choice is still there after you close the app.
 
 | Nebula | Crimson | Sapphire |
 | --- | --- | --- |
@@ -65,55 +65,55 @@ Il tema si sceglie in fondo alle Impostazioni. Nebula è quello iniziale. La sce
 | --- | --- | --- |
 | ![Purple Rain](backgrounds/PurpleRain-example.png) | ![Moon](backgrounds/Moon-example.png) | ![Tiffany](backgrounds/Tiffany-example.png) |
 
-C’è anche Jungle, verde. Lo sfondo di ogni tema è l’immagine originale, non un gradiente disegnato.
+Jungle, the green theme, is included too. Each theme uses its original background image, not a painted gradient.
 
-## Cosa tiene in memoria
+## What it remembers
 
-* Tema e lingua
-* Cartella di download
-* Nome del dispositivo
-* Certificato, chiavi e computer già associati, in `%APPDATA%\LocalDrop`
+* Theme and language
+* Download folder
+* Device name
+* Certificate, keys, and computers already paired, in `%APPDATA%\LocalDrop`
 
-La chiave privata è protetta con Windows DPAPI e non va copiata nel progetto.
+The private key is protected with Windows DPAPI and does not belong in the repository.
 
-## Rete
+## Network
 
-Funziona se il PC è via cavo e il telefono è sul Wi‑Fi dello stesso router, sulla stessa sottorete.
+It works when the PC is on Ethernet and the phone is on the Wi-Fi of the same router, on the same subnet.
 
-La pagina accetta solo indirizzi della rete locale del PC. Un indirizzo esterno viene rifiutato. Il codice a 8 cifre è un secondo controllo, sulla stessa rete.
+The page accepts only addresses on the PC's local network. An outside address is refused. The 8-digit code is a second check, on that same network.
 
-| Porta | Uso |
+| Port | Use |
 | --- | --- |
-| 47823 | Pagina del telefono, HTTPS |
-| 47821 | Ricerca tra computer, UDP |
-| 47822 | Canale TLS tra due PC |
+| 47823 | Phone page, HTTPS |
+| 47821 | PC-to-PC discovery, UDP |
+| 47822 | TLS channel between two PCs |
 
-Windows Firewall deve consentire LocalDrop in ingresso, anche sul profilo Pubblico quando la rete è l’hotspot del telefono.
+Windows Firewall must allow inbound LocalDrop, including the Public profile when the network is the phone hotspot.
 
-## Sicurezza
+## Security
 
-La pagina del telefono è HTTPS. Il certificato è autofirmato per l’indirizzo locale di questo computer, quindi Safari e Chrome mostrano un avviso la prima volta. Il QR porta un ticket breve e l’impronta del certificato. Il ticket serve ad aprire la pagina attraverso l’avviso, poi viene ritirato. Da lì la sessione è un cookie.
+The phone page is HTTPS. The certificate is self-signed for this computer's local address, so Safari and Chrome show a warning the first time. The QR code carries a short-lived token and the certificate fingerprint. The token gets the page open through that warning, then it is dropped. After that, the session is a cookie.
 
-I file in arrivo sono salvati con un nome interno casuale. Il nome visibile viene applicato solo quando li salvi nella cartella che hai scelto.
+Incoming files are stored under random ids, not under the name sent by the phone. The visible name is applied only when you save into the folder you chose.
 
-## Da sorgente
+## From source
 
-Serve Python 3.13.
+Python 3.13 is required.
 
 ```text
 pip install -r requirements.txt
 python -m app.main
 ```
 
-Per ricreare l’eseguibile:
+To rebuild the executable:
 
 ```text
 python -m PyInstaller --noconfirm LocalDrop.spec
 ```
 
-L’exe e la cartella `build` non fanno parte del repository. Si ricostruiscono in locale.
+The exe and the `build` folder are not part of the repository. Rebuild them locally.
 
-I test:
+Tests:
 
 ```text
 python -m unittest discover -s tests
