@@ -1,33 +1,19 @@
 # Contributing to LocalDrop
 
-Thank you for your interest in contributing to LocalDrop!
+LocalDrop is an independently maintained open-source project.
 
-We welcome bug reports, feature suggestions, improvements, and code contributions.
+The project is primarily developed and maintained by its creator. External contributions are welcome, but all changes are subject to maintainer review and approval.
+
+## Ways to Contribute
+
+- Report bugs.
+- Suggest new features.
+- Improve documentation.
+- Submit code improvements and bug fixes.
 
 ## Before Contributing
 
-- Check existing issues and pull requests.
-- Make sure your contribution is relevant to LocalDrop.
-- Discuss major changes before implementing them.
-
-## Reporting Bugs
-
-When reporting a bug, include:
-
-- A clear description of the problem.
-- Steps to reproduce it.
-- Expected behavior.
-- Actual behavior.
-- Screenshots or logs, if relevant.
-- Your operating system and application version.
-
-## Suggesting Features
-
-Feature requests should include:
-
-- A clear description of the proposed feature.
-- The problem it solves.
-- Why it would be useful to LocalDrop users.
+Please open an issue before working on major changes. This helps avoid duplicated work and ensures that proposed changes align with the project's direction.
 
 ## Pull Requests
 
@@ -36,17 +22,26 @@ Feature requests should include:
 3. Keep changes focused and well organized.
 4. Test your changes before submitting.
 5. Provide a clear description of your modifications.
-6. Submit a pull request.
+6. Submit a pull request for review.
+
+## Review Process
+
+All pull requests are reviewed by the project maintainer.
+
+Submitting a pull request does not guarantee that it will be accepted or merged.
+
+The maintainer reserves the right to request changes, modify contributions, or reject submissions that do not align with the project's goals, architecture, or standards.
 
 ## Code Quality
 
+- Follow the existing project structure.
 - Keep code clean and readable.
-- Follow the existing project structure and conventions.
 - Avoid unnecessary dependencies.
-- Do not introduce unrelated changes.
+- Preserve existing functionality.
+- Include tests when appropriate.
 
-## Questions
+## License
 
-If you have questions, open a GitHub Discussion or an issue.
+By contributing to LocalDrop, you agree that your contributions will be distributed under the GNU Affero General Public License v3.0 (AGPL-3.0).
 
-Thank you for helping improve LocalDrop!
+Thank you for your interest in LocalDrop!
