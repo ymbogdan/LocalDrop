@@ -6,11 +6,13 @@ LocalDrop moves files between a Windows PC and a phone, or between two computers
 
 ## Install
 
-Open `dist\LocalDrop.exe`.
+The file to publish, and the file to open, is `target\release\LocalDrop.exe`. That executable is the installer.
 
-The first time, LocalDrop asks for the install folder. You can change it, and you can add a desktop shortcut and a Start menu shortcut. After that, opening the installed copy shows the window directly.
+On a PC that does not already have Microsoft Edge WebView2, the first launch downloads and installs it. WebView2 is the Windows component that draws the window. Windows 10 and 11 often have it already. The same launch also unpacks `WebView2Loader.dll` next to the executable, or under `%APPDATA%\LocalDrop` when that folder cannot be written. Nothing else has to be installed first: no Python, no extra runtime from this repository.
 
-To update, open the new `LocalDrop.exe`. It replaces the installed copy and remembers the folder already in use. Settings, keys, and the certificate stay in `%APPDATA%\LocalDrop`.
+LocalDrop then asks for the install folder. You can change it, and you can add a desktop shortcut and a Start menu shortcut. After that, opening the installed copy shows the window directly.
+
+To update, open a new `LocalDrop.exe`. It replaces the installed copy and remembers the folder already in use. Settings, keys, and the certificate stay in `%APPDATA%\LocalDrop`.
 
 Windows 10 or 11 is required. The phone must be on the same network as the PC: the Wi-Fi of the same router, or a cable with the phone's personal hotspot turned on. USB alone is not enough, because the browser needs a network address.
 
@@ -96,25 +98,26 @@ The phone page is HTTPS. The certificate is self-signed for this computer's loca
 
 Incoming files are stored under random ids, not under the name sent by the phone. The visible name is applied only when you save into the folder you chose.
 
+## From Python to Rust
+
+The Python implementation has been replaced by the Rust application. The repository now builds and publishes the Windows release from `src/` and `embed/`; there is no Python runtime or Python build step.
+
 ## From source
 
-Python 3.13 is required.
+Build on Windows with the Rust GNU toolchain and MinGW-w64. Install Rust stable, the `stable-x86_64-pc-windows-gnu` toolchain, and MinGW-w64 with `gcc`, `windres`, `dlltool`, and `libdelayimp.a`.
 
-```text
-pip install -r requirements.txt
-python -m app.main
+In PowerShell, point `CC` to the MinGW compiler and add its `bin` folder to `PATH`:
+
+```powershell
+$env:CC = (Get-Command gcc).Source
+$env:PATH = (Split-Path $env:CC) + ";" + $env:PATH
+cargo +stable-x86_64-pc-windows-gnu build --release
 ```
 
-To rebuild the executable:
-
-```text
-python -m PyInstaller --noconfirm LocalDrop.spec
-```
-
-The exe and the `build` folder are not part of the repository. Rebuild them locally.
+The executable is `target\release\LocalDrop.exe`. Open it to install LocalDrop, or publish it as the release download. A later copy updates the existing installation.
 
 Tests:
 
 ```text
-python -m unittest discover -s tests
+cargo test
 ```

@@ -1,5 +1,0 @@
-cryptography
-pywebview
-qrcode
-pillow
-pillow-heif

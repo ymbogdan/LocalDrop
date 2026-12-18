@@ -72,6 +72,8 @@
     </section>
     <section class="glass pc-wait">
       <h2 class="with-ico"><svg class="section-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="3" width="8" height="18" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M11 18h2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><span id="from-title" data-i18n="from_phone">From the phone</span><span class="title-dash" id="inbox-dash" aria-hidden="true"> - </span><em class="title-status" id="inbox-empty" data-i18n="inbox_empty">No files waiting.</em></h2>
+      <div class="bar" id="inbox-progress" hidden><div id="inbox-progress-fill"></div></div>
+      <p class="hint" id="inbox-progress-label" hidden></p>
       <div class="list" id="peer-files"></div>
       <div class="list" id="inbox"></div>
       <button class="inbox-more" id="inbox-more" type="button" hidden><span data-i18n="more_files">More files</span><span class="activity-chev" aria-hidden="true"></span></button>
@@ -531,6 +533,15 @@
         const pct = item.total ? Math.round(item.sent * 100 / item.total) : 0;
         const speed = formatSpeed(item.speed || 0);
         const eta = typeof item.eta === "number" ? t("eta", { time: formatDuration(item.eta) }) : "";
+        if (item.way === "in") {
+          const bar = document.getElementById("inbox-progress");
+          const label = document.getElementById("inbox-progress-label");
+          bar.hidden = false;
+          label.hidden = false;
+          document.getElementById("inbox-progress-fill").style.width = pct + "%";
+          label.textContent = [item.name, pct + "%", speed, eta].filter(Boolean).join("  ·  ");
+          return;
+        }
         document.getElementById("bar-fill").style.width = pct + "%";
         document.getElementById("bar-label").textContent = [item.name, pct + "%", speed, eta].filter(Boolean).join("  ·  ");
         paintQueue(item, pct, speed, eta);

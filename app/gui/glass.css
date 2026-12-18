@@ -833,7 +833,7 @@ textarea.field { min-height: 88px; resize: vertical; display: block; }
 }
 
 .bar { height: 6px; border-radius: 99px; background: rgba(255, 255, 255, 0.16); overflow: hidden; margin-top: 8px; }
-#bar-fill { height: 100%; width: 0; background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 72%, white), var(--accent-deep)); transition: width 0.25s cubic-bezier(0.2, 0.8, 0.2, 1); }
+#bar-fill, #inbox-progress-fill { height: 100%; width: 0; background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 72%, white), var(--accent-deep)); transition: width 0.25s cubic-bezier(0.2, 0.8, 0.2, 1); }
 
 .link-slot { margin: 14px auto 0; }
 #phones:not(:empty) { margin-top: 22px; }
